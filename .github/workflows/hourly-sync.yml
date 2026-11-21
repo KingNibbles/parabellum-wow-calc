@@ -1,0 +1,38 @@
+name: Hourly Blizzard AH Sync
+
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install fastapi uvicorn requests pydantic
+
+      - name: Sync Blizzard AH & Generate crafts.json
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+        run: python export_static.py
+
+      - name: Commit updated crafts.json and database
+        run: |
+          git config user.name "Parabellum Bot"
+          git config user.email "bot@://github.com"
+          git add crafts.json wow_forever.db
+          git diff --staged --quiet || git commit -m "Hourly Blizzard AH sync"
+          git push
