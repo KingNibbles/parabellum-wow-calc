@@ -34,6 +34,10 @@
     button.btn-danger { background: #f43f5e25; color: #fda4af; border: 1px solid #f43f5e60; padding: 5px 10px; font-size: 12px; }
     button.btn-danger:hover { background: #f43f5e45; }
 
+    .tab-bar { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab-btn { background: #1e293b; color: #94a3b8; border: 1px solid #334155; padding: 8px 18px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+    .tab-btn.active { background: #fbbf24; color: #090d16; border-color: #fbbf24; }
+
     .queue-panel {
       display: none; background: #0f172a; border: 1px solid #f59e0b60;
       border-radius: 8px; padding: 16px; margin-bottom: 16px;
@@ -53,6 +57,7 @@
     th {
       background: #1e293b; color: #cbd5e1; font-size: 12px; text-transform: uppercase;
       padding: 12px; cursor: pointer; user-select: none; white-space: nowrap;
+      position: sticky; top: 0; z-index: 2;
     }
     th:hover { color: #fbbf24; }
     td { padding: 12px; border-top: 1px solid #1e293b; font-size: 14px; }
@@ -95,6 +100,11 @@
       </div>
     </div>
 
+    <div class="tab-bar">
+      <button id="tabCraftsBtn" class="tab-btn active" onclick="switchTab('crafts')">Crafting Calculator</button>
+      <button id="tabMatsBtn" class="tab-btn" onclick="switchTab('materials')">Raw Materials &amp; Gathering</button>
+    </div>
+
     <div id="queuePanel" class="queue-panel">
       <div class="queue-header">
         <strong style="color:#fbbf24; font-size:15px;">&lt;Parabellum&gt; Multi-Item Craft Queue &amp; Shopping List</strong>
@@ -116,93 +126,119 @@
       <div id="queueTotals" class="queue-totals"></div>
     </div>
 
-    <div class="toolbar">
-      <input type="text" id="searchInput" oninput="renderTable()" placeholder="Search item name..." />
+    <div id="craftsSection">
+      <div class="toolbar">
+        <input type="text" id="searchInput" oninput="renderTable()" placeholder="Search item name..." />
 
-      <select id="profFilter" onchange="renderTable()">
-        <option value="ALL">All Professions</option>
-        <option value="Alchemy">Alchemy</option>
-        <option value="Blacksmithing">Blacksmithing</option>
-        <option value="Cooking">Cooking</option>
-        <option value="Enchanting">Enchanting</option>
-        <option value="Engineering">Engineering</option>
-        <option value="First Aid">First Aid</option>
-        <option value="Leatherworking">Leatherworking</option>
-        <option value="Tailoring">Tailoring</option>
-      </select>
-
-      <input type="number" id="maxSkillInput" class="skill-input" min="1" max="315" oninput="renderTable()" placeholder="Max Skill" />
-
-      <select id="actionFilter" onchange="renderTable()">
-        <option value="ALL">All Actions</option>
-        <option value="Vendor">Vendor Only</option>
-        <option value="Disenchant">Disenchant Only</option>
-        <option value="List on AH">List on AH Only</option>
-        <option value="Loss">Loss Only</option>
-      </select>
-
-      <select id="batchQty" onchange="renderTable(false)">
-        <option value="1">Craft 1x</option>
-        <option value="10">Batch 10x</option>
-        <option value="20">Batch 20x</option>
-        <option value="50">Batch 50x</option>
-        <option value="100">Batch 100x</option>
-      </select>
-
-      <label class="filter-box">
-        <input type="checkbox" id="profitOnly" onchange="renderTable()" />
-        Profitable Only
-      </label>
-
-      <label class="filter-box" title="Hides AH items with only 1 listing or inflated low-supply spikes">
-        <input type="checkbox" id="hideRisky" checked onchange="renderTable()" />
-        Hide Risky AH Traps
-      </label>
-    </div>
-
-    <div class="stats-bar">
-      <span id="matchCount">Loading recipes...</span>
-      <span>Click + Queue to add items to your shopping list &bull; Click any column header to sort</span>
-    </div>
-
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th onclick="setSort('name')">Item &#x2195;</th>
-            <th onclick="setSort('skill_level')">Profession &#x2195;</th>
-            <th onclick="setSort('craft_cost')">Craft Cost &#x2195;</th>
-            <th onclick="setSort('vendor_price')">Vendor Sell &#x2195;</th>
-            <th onclick="setSort('de_value')">DE Value &#x2195;</th>
-            <th onclick="setSort('net_ah_price')">Safe Net AH &#x2195;</th>
-            <th onclick="setSort('profit')">Best Profit &#x2195;</th>
-            <th onclick="setSort('margin_pct')">Margin % &#x2195;</th>
-            <th>Action &amp; Supply</th>
-            <th>Queue</th>
-          </tr>
-        </thead>
-        <tbody id="craftRows"></tbody>
-      </table>
-    </div>
-
-    <div class="pagination-bar">
-      <div style="display:flex; align-items:center; gap:8px; font-size:13px; color:#94a3b8;">
-        <span>Rows per page:</span>
-        <select id="pageSize" onchange="changePageSize()">
-          <option value="25">25</option>
-          <option value="50" selected>50</option>
-          <option value="100">100</option>
+        <select id="profFilter" onchange="renderTable()">
+          <option value="ALL">All Professions</option>
+          <option value="Alchemy">Alchemy</option>
+          <option value="Blacksmithing">Blacksmithing</option>
+          <option value="Cooking">Cooking</option>
+          <option value="Enchanting">Enchanting</option>
+          <option value="Engineering">Engineering</option>
+          <option value="First Aid">First Aid</option>
+          <option value="Leatherworking">Leatherworking</option>
+          <option value="Tailoring">Tailoring</option>
         </select>
+
+        <input type="number" id="maxSkillInput" class="skill-input" min="1" max="315" oninput="renderTable()" placeholder="Max Skill" />
+
+        <select id="actionFilter" onchange="renderTable()">
+          <option value="ALL">All Actions</option>
+          <option value="Vendor">Vendor Only</option>
+          <option value="Disenchant">Disenchant Only</option>
+          <option value="List on AH">List on AH Only</option>
+          <option value="Loss">Loss Only</option>
+        </select>
+
+        <input type="number" id="batchQty" value="1" min="1" max="9999" oninput="renderTable(false)" title="Custom craft quantity" style="width: 85px;" placeholder="Qty" />
+
+        <label class="filter-box">
+          <input type="checkbox" id="profitOnly" onchange="renderTable()" />
+          Profitable Only
+        </label>
+
+        <label class="filter-box" title="Hides AH items with only 1 listing or inflated low-supply spikes">
+          <input type="checkbox" id="hideRisky" checked onchange="renderTable()" />
+          Hide Risky AH Traps
+        </label>
       </div>
-      <div style="display:flex; align-items:center; gap:12px;">
-        <button id="prevBtn" class="btn-secondary" onclick="changePage(-1)">&larr; Previous</button>
-        <span id="pageInfo" style="font-size:13px; color:#cbd5e1; font-weight:600;">Page 1 of 1</span>
-        <button id="nextBtn" class="btn-secondary" onclick="changePage(1)">Next &rarr;</button>
+
+      <div class="stats-bar">
+        <span id="matchCount">Loading recipes...</span>
+        <span>Click + Queue to add items to your shopping list &bull; Click any column header to sort</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th onclick="setSort('name')">Item &#x2195;</th>
+              <th onclick="setSort('skill_level')">Profession &#x2195;</th>
+              <th onclick="setSort('craft_cost')">Craft Cost &#x2195;</th>
+              <th onclick="setSort('vendor_price')">Vendor Sell &#x2195;</th>
+              <th onclick="setSort('de_value')">DE Value &#x2195;</th>
+              <th onclick="setSort('net_ah_price')">Safe Net AH &#x2195;</th>
+              <th onclick="setSort('profit')">Best Profit &#x2195;</th>
+              <th onclick="setSort('margin_pct')">Margin % &#x2195;</th>
+              <th>Action &amp; Supply</th>
+              <th>Queue</th>
+            </tr>
+          </thead>
+          <tbody id="craftRows"></tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar">
+        <div style="display:flex; align-items:center; gap:8px; font-size:13px; color:#94a3b8;">
+          <span>Rows per page:</span>
+          <select id="pageSize" onchange="changePageSize()">
+            <option value="25">25</option>
+            <option value="50" selected>50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <button id="prevBtn" class="btn-secondary" onclick="changePage(-1)">&larr; Previous</button>
+          <span id="pageInfo" style="font-size:13px; color:#cbd5e1; font-weight:600;">Page 1 of 1</span>
+          <button id="nextBtn" class="btn-secondary" onclick="changePage(1)">Next &rarr;</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="materialsSection" style="display:none;">
+      <div class="toolbar">
+        <input type="text" id="matSearchInput" oninput="renderMaterials()" placeholder="Search herb, ore, leather, dust..." style="width:260px;" />
+        <label class="filter-box">
+          <input type="checkbox" id="matOnAhOnly" checked onchange="renderMaterials()" />
+          Listed on AH Only
+        </label>
+        <label class="filter-box" title="Shows raw materials listed on the AH below NPC vendor sell price">
+          <input type="checkbox" id="matVendorFlipsOnly" onchange="renderMaterials()" />
+          Vendor Flips Only
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th onclick="setMatSort('name')">Material &#x2195;</th>
+              <th onclick="setMatSort('min_buyout')">Min AH Buyout &#x2195;</th>
+              <th onclick="setMatSort('listed_qty')">Active AH Supply &#x2195;</th>
+              <th onclick="setMatSort('vendor_sell_price')">Vendor Sell &#x2195;</th>
+              <th onclick="setMatSort('flip_profit')">Vendor Flip Profit &#x2195;</th>
+              <th onclick="setMatSort('vendor_buy_price')">NPC Vendor Buy &#x2195;</th>
+            </tr>
+          </thead>
+          <tbody id="matRows"></tbody>
+        </table>
       </div>
     </div>
   </div>
   <script>
     let allCrafts = [];
+    let allMaterials = [];
     let craftQueue = [];
     let sortKey = "profit";
     let sortAsc = false;
@@ -227,6 +263,16 @@
       const s = Math.floor((abs % 10000) / 100);
       const c = abs % 100;
       return `${g}g ${s}s ${c}c`;
+    }
+
+    function formatTimeAgo(unixSec) {
+      if (!unixSec) return "Never";
+      const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSec);
+      if (diff < 60) return "Just now";
+      const mins = Math.floor(diff / 60);
+      if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"} ago`;
+      const hrs = Math.floor(mins / 60);
+      return `${hrs} hr${hrs === 1 ? "" : "s"} ${mins % 60}m ago`;
     }
 
     function setSort(key) {
@@ -256,7 +302,7 @@
 
     function addToQueue(event, itemId) {
       event.stopPropagation();
-      const batch = parseInt(document.getElementById("batchQty").value, 10) || 1;
+      const batch = Math.max(1, parseInt(document.getElementById("batchQty").value, 10) || 1);
       const craft = allCrafts.find(c => c.item_id === itemId);
       if (!craft) return;
 
@@ -280,6 +326,7 @@
       craftQueue = [];
       renderQueue();
     }
+
     function renderQueue() {
       const toggleBtn = document.getElementById("toggleQueueBtn");
       const totalQueuedUnits = craftQueue.reduce((sum, q) => sum + q.qty, 0);
@@ -367,23 +414,15 @@
       navigator.clipboard.writeText(lines.join("\n"));
       alert("Copied <Parabellum> shopping list to clipboard!");
     }
-    function formatTimeAgo(unixSec) {
-      if (!unixSec) return "Never";
-      const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSec);
-      if (diff < 60) return "Just now";
-      const mins = Math.floor(diff / 60);
-      if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"} ago`;
-      const hrs = Math.floor(mins / 60);
-      return `${hrs} hr${hrs === 1 ? "" : "s"} ${mins % 60}m ago`;
-    }
-
     async function loadCrafts() {
       const res = await fetch(`crafts.json?t=${Date.now()}`);
       const data = await res.json();
-      allCrafts = data.crafts;
+      allCrafts = data.crafts || [];
+      allMaterials = data.materials || [];
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
       renderTable();
       renderQueue();
+      renderMaterials();
     }
 
     function renderTable(resetPage = true) {
@@ -393,7 +432,7 @@
       const prof = document.getElementById("profFilter").value;
       const maxSkillVal = parseInt(document.getElementById("maxSkillInput").value, 10);
       const actionFilter = document.getElementById("actionFilter").value;
-      const batch = parseInt(document.getElementById("batchQty").value, 10) || 1;
+      const batch = Math.max(1, parseInt(document.getElementById("batchQty").value, 10) || 1);
       const profitOnly = document.getElementById("profitOnly").checked;
       const hideRisky = document.getElementById("hideRisky").checked;
 
@@ -488,8 +527,9 @@
                 <ul class="reagent-list">${reagentsHtml}</ul>
               </div>
               <div>
-                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">AH BREAKDOWN &amp; CUSTOM OVERRIDE</div>
+                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">AH MARKET DETAILS</div>
                 <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">
+                  Unit AH Min Buyout: <strong>${formatCopper(c.raw_ah_price || 0)}</strong> &bull;
                   Est. 24h Deposit Fee: <strong>${formatCopper((c.deposit_fee || 0) * batch)}</strong> &bull;
                   Active AH Supply: <strong>${c.listed_qty || 0}</strong>
                 </div>
@@ -501,21 +541,61 @@
       });
     }
 
-    async function updateAh(itemId) {
-      const val = parseInt(document.getElementById(`ah-input-${itemId}`).value || "0", 10);
-      await fetch("/api/update-price", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item_id: itemId, min_buyout: val })
-      });
-      loadCrafts();
+    let matSortKey = "min_buyout";
+    let matSortAsc = false;
+
+    function switchTab(tab) {
+      const isCrafts = tab === "crafts";
+      document.getElementById("craftsSection").style.display = isCrafts ? "block" : "none";
+      document.getElementById("materialsSection").style.display = isCrafts ? "none" : "block";
+      document.getElementById("tabCraftsBtn").classList.toggle("active", isCrafts);
+      document.getElementById("tabMatsBtn").classList.toggle("active", !isCrafts);
     }
 
-    async function syncBlizzard() {
-      const res = await fetch("/api/sync-blizzard", { method: "POST" });
-      const data = await res.json();
-      alert(data.message || `Synced ${data.updated_items} items from Blizzard API!`);
-      loadCrafts();
+    function setMatSort(key) {
+      if (matSortKey === key) matSortAsc = !matSortAsc;
+      else { matSortKey = key; matSortAsc = (key === "name"); }
+      renderMaterials();
+    }
+
+    function renderMaterials() {
+      const q = document.getElementById("matSearchInput").value.trim().toLowerCase();
+      const ahOnly = document.getElementById("matOnAhOnly").checked;
+      const flipsOnly = document.getElementById("matVendorFlipsOnly").checked;
+
+      const list = allMaterials
+        .map(m => ({
+          ...m,
+          flip_profit: m.min_buyout > 0 ? (m.vendor_sell_price || 0) - m.min_buyout : -999999999
+        }))
+        .filter(m => !q || m.name.toLowerCase().includes(q))
+        .filter(m => !ahOnly || m.min_buyout > 0)
+        .filter(m => !flipsOnly || m.flip_profit > 0);
+
+      list.sort((a, b) => {
+        const va = a[matSortKey] || 0, vb = b[matSortKey] || 0;
+        if (typeof va === "string") return matSortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+        return matSortAsc ? va - vb : vb - va;
+      });
+
+      document.getElementById("matRows").innerHTML = list.slice(0, 200).map(m => {
+        const flipHtml = m.min_buyout <= 0
+          ? '<span style="color:#64748b;">-</span>'
+          : m.flip_profit > 0
+            ? `<span class="profit-pos">+${formatCopper(m.flip_profit)}</span>`
+            : `<span style="color:#64748b;">${formatCopper(m.flip_profit)}</span>`;
+
+        return `
+          <tr>
+            <td><strong>${m.name}</strong></td>
+            <td>${m.min_buyout > 0 ? formatCopper(m.min_buyout) : '<span style="color:#64748b;">Not on AH</span>'}</td>
+            <td>${m.listed_qty || 0} listed</td>
+            <td>${formatCopper(m.vendor_sell_price || 0)}</td>
+            <td>${flipHtml}</td>
+            <td>${m.vendor_buy_price > 0 ? formatCopper(m.vendor_buy_price) : '-'}</td>
+          </tr>
+        `;
+      }).join("");
     }
 
     loadCrafts();
