@@ -1,39 +1,272 @@
+import os
 import json
-from app import sync_blizzard, list_crafts, get_db
+import time
+import requests
+from app import sync_blizzard, list_crafts, get_db, REGION
 
-def get_raw_materials():
-    conn = get_db()
+def ensure_history_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS price_history (
+            item_id INTEGER,
+            ts INTEGER,
+            min_buyout INTEGER
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_price_hist_item_ts ON price_history(item_id, ts)")
+
+def enrich_unknown_ah_items(conn, limit=150):
+    cid = os.environ.get("BLIZZARD_CLIENT_ID")
+    csec = os.environ.get("BLIZZARD_CLIENT_SECRET")
+    if not cid or not csec:
+        return 0
+
+    unknown = conn.execute("""
+        SELECT a.item_id
+        FROM ah_prices a
+        LEFT JOIN items i ON a.item_id = i.item_id
+        WHERE a.min_buyout > 0 AND i.item_id IS NULL
+        LIMIT ?
+    """, (limit,)).fetchall()
+    if not unknown:
+        return 0
+
+    try:
+        tok = requests.post(
+            "https://battle.net",
+            data={"grant_type": "client_credentials"},
+            auth=(cid, csec),
+            timeout=10,
+        ).json().get("access_token")
+        if not tok:
+            return 0
+    except Exception:
+        return 0
+
+    headers = {"Authorization": f"Bearer {tok}"}
+    added = 0
+    for row in unknown:
+        iid = row["item_id"]
+        try:
+            r = requests.get(
+                f"https://{REGION}://{iid}?namespace=static-classic1x-{REGION}&locale=en_US",
+                headers=headers,
+                timeout=5,
+            )
+            if r.status_code != 200:
+                continue
+            data = r.json()
+            name = data.get("name", f"Item #{iid}")
+            sell_price = data.get("sell_price", 0) or 0
+            ilvl = data.get("level", 0) or 0
+            qual = (data.get("quality") or {}).get("type", "COMMON")
+            iclass = (data.get("item_class") or {}).get("name", "")
+            conn.execute("""
+                INSERT OR IGNORE INTO items (item_id, name, vendor_sell_price, vendor_buy_price, item_level, quality, item_class)
+                VALUES (?, ?, ?, 0, ?, ?, ?)
+            """, (iid, name, sell_price, ilvl, qual, iclass))
+            added += 1
+        except Exception:
+            continue
+
+    conn.commit()
+    return added
+
+def record_and_get_7d_avg(conn, now_ts):
+    ensure_history_table(conn)
+    cutoff = now_ts - (7 * 86400)
+    conn.execute("DELETE FROM price_history WHERE ts < ?", (cutoff,))
+
+    last_ts_row = conn.execute("SELECT MAX(ts) AS max_ts FROM price_history").fetchone()
+    last_ts = last_ts_row["max_ts"] or 0
+    if now_ts - last_ts >= 3000:
+        conn.execute("""
+            INSERT INTO price_history (item_id, ts, min_buyout)
+            SELECT item_id, ?, min_buyout
+            FROM ah_prices
+            WHERE min_buyout > 0
+        """, (now_ts,))
+        conn.commit()
+
     rows = conn.execute("""
+        SELECT item_id, AVG(min_buyout) AS avg_7d
+        FROM price_history
+        GROUP BY item_id
+    """).fetchall()
+    return {r["item_id"]: int(round(r["avg_7d"])) for r in rows}
+
+def get_raw_materials(conn, avg_map):
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(ah_prices)").fetchall()]
+    second_col = "COALESCE(a.second_buyout, 0)" if "second_buyout" in cols else "0"
+
+    rows = conn.execute(f"""
         SELECT i.item_id, i.name, i.vendor_sell_price, i.vendor_buy_price,
                COALESCE(a.min_buyout, 0) AS min_buyout,
+               {second_col} AS second_buyout,
                COALESCE(a.listed_qty, 0) AS listed_qty
         FROM items i
         LEFT JOIN ah_prices a ON i.item_id = a.item_id
         WHERE i.item_id NOT IN (SELECT DISTINCT output_item_id FROM recipes)
+          AND LOWER(COALESCE(i.item_class, '')) NOT IN ('armor', 'weapon')
           AND (a.min_buyout > 0 OR i.vendor_buy_price > 0)
         ORDER BY i.name ASC
     """).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+
+    results = []
+    for r in rows:
+        d = dict(r)
+        mb = d["min_buyout"]
+        sb = d["second_buyout"]
+        avg7 = avg_map.get(d["item_id"], 0)
+        d["avg_7d"] = avg7
+        d["deal_pct"] = round(((mb - avg7) / avg7) * 100) if (mb > 0 and avg7 > 0) else 0
+        d["reset_profit"] = int(round(sb * 0.95)) - mb if (mb > 0 and sb > mb) else 0
+        results.append(d)
+    return results
+
+def estimate_classic_de(ilvl, quality, item_class, mat_prices):
+    q = (quality or "").upper()
+    ic = (item_class or "").lower()
+    if q not in ("UNCOMMON", "RARE") or ic not in ("armor", "weapon"):
+        return 0
+
+    is_weapon = (ic == "weapon")
+    dust_w = 0.20 if is_weapon else 0.75
+    ess_w = 0.75 if is_weapon else 0.20
+    shard_w = 0.05
+
+    if q == "RARE":
+        if ilvl <= 25:
+            return int(round(mat_prices.get(10978, 0) * 0.995))
+        elif ilvl <= 30:
+            return int(round(mat_prices.get(11084, 0) * 0.995))
+        elif ilvl <= 35:
+            return int(round(mat_prices.get(11138, 0) * 0.995))
+        elif ilvl <= 40:
+            return int(round(mat_prices.get(11139, 0) * 0.995))
+        elif ilvl <= 45:
+            return int(round(mat_prices.get(11177, 0) * 0.995))
+        elif ilvl <= 50:
+            return int(round(mat_prices.get(11178, 0) * 0.995))
+        elif ilvl <= 55:
+            return int(round(mat_prices.get(14343, 0) * 0.995))
+        else:
+            return int(round(mat_prices.get(14344, 0) * 0.995))
+
+    if ilvl <= 15:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 10940, 1.5, 10938, 1.5, 10978
+    elif ilvl <= 20:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 10940, 2.5, 10939, 1.5, 10978
+    elif ilvl <= 25:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 10940, 4.0, 10998, 1.5, 10978
+    elif ilvl <= 30:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 11083, 1.5, 11082, 1.5, 11084
+    elif ilvl <= 35:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 11083, 3.5, 11134, 1.5, 11138
+    elif ilvl <= 40:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 11137, 1.5, 11135, 1.5, 11139
+    elif ilvl <= 45:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 11137, 3.5, 11174, 1.5, 11177
+    elif ilvl <= 50:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 11176, 1.5, 11175, 1.5, 11178
+    elif ilvl <= 55:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 11176, 3.5, 16202, 1.5, 14343
+    else:
+        dust_id, dust_avg, ess_id, ess_avg, shard_id = 16204, 2.5, 16203, 1.5, 14344
+
+    ev = (
+        dust_w * dust_avg * mat_prices.get(dust_id, 0)
+        + ess_w * ess_avg * mat_prices.get(ess_id, 0)
+        + shard_w * 1.0 * mat_prices.get(shard_id, 0)
+    )
+    return int(round(ev))
+
+def get_boe_de_flips(conn, avg_map):
+    mat_rows = conn.execute("""
+        SELECT i.item_id, COALESCE(NULLIF(a.min_buyout, 0), i.vendor_sell_price, 0) AS price
+        FROM items i
+        LEFT JOIN ah_prices a ON i.item_id = a.item_id
+        WHERE i.item_id IN (
+            10940, 10938, 10939, 10998, 10978,
+            11083, 11082, 11084, 11134, 11138,
+            11137, 11135, 11139, 11174, 11177,
+            11176, 11175, 11178, 16202, 14343,
+            16204, 16203, 14344
+        )
+    """).fetchall()
+    mat_prices = {r["item_id"]: r["price"] for r in mat_rows}
+
+    rows = conn.execute("""
+        SELECT i.item_id, i.name, i.item_level, i.quality, i.item_class,
+               COALESCE(a.min_buyout, 0) AS min_buyout,
+               COALESCE(a.listed_qty, 0) AS listed_qty
+        FROM items i
+        JOIN ah_prices a ON i.item_id = a.item_id
+        WHERE a.min_buyout > 0
+          AND i.item_level > 0
+          AND UPPER(i.quality) IN ('UNCOMMON', 'RARE')
+          AND LOWER(i.item_class) IN ('armor', 'weapon')
+    """).fetchall()
+
+    flips = []
+    for r in rows:
+        ev = estimate_classic_de(r["item_level"], r["quality"], r["item_class"], mat_prices)
+        if ev <= 0:
+            continue
+        mb = r["min_buyout"]
+        net_ev = int(round(ev * 0.95))
+        profit = net_ev - mb
+        avg7 = avg_map.get(r["item_id"], 0)
+        flips.append({
+            "item_id": r["item_id"],
+            "name": r["name"],
+            "min_buyout": mb,
+            "listed_qty": r["listed_qty"],
+            "de_value": ev,
+            "net_de_value": net_ev,
+            "profit": profit,
+            "margin_pct": round((profit / mb) * 100) if mb > 0 else 0,
+            "avg_7d": avg7,
+            "deal_pct": round(((mb - avg7) / avg7) * 100) if (mb > 0 and avg7 > 0) else 0,
+        })
+
+    flips.sort(key=lambda x: x["profit"], reverse=True)
+    return flips
 
 def main():
     print("Syncing live Blizzard Auction House data...")
     sync_res = sync_blizzard()
     print(f"Synced {sync_res.get('updated_items', 0)} items.")
 
-    print("Calculating craft, vendor, and disenchant profits...")
+    conn = get_db()
+    added = enrich_unknown_ah_items(conn, limit=150)
+    if added:
+        print(f"Cataloged {added} new AH items into local database.")
+
+    print("Calculating craft, vendor, disenchant, history & BoE flips...")
     payload = list_crafts()
-    materials = get_raw_materials()
+    now_ts = payload["last_synced"] or int(time.time())
+    avg_map = record_and_get_7d_avg(conn, now_ts)
+
+    for c in payload["crafts"]:
+        avg7 = avg_map.get(c["item_id"], 0)
+        raw_ah = c.get("raw_ah_price", 0)
+        c["avg_7d"] = avg7
+        c["deal_pct"] = round(((raw_ah - avg7) / avg7) * 100) if (raw_ah > 0 and avg7 > 0) else 0
+
+    materials = get_raw_materials(conn, avg_map)
+    boe_flips = get_boe_de_flips(conn, avg_map)
+    conn.close()
 
     light_payload = {
         "crafts": payload["crafts"],
         "materials": materials,
-        "last_synced": payload["last_synced"],
+        "boe_flips": boe_flips,
+        "last_synced": now_ts,
     }
 
     with open("crafts.json", "w", encoding="utf-8") as f:
         json.dump(light_payload, f, separators=(",", ":"))
-    print(f"Saved crafts.json with {len(payload['crafts'])} crafts and {len(materials)} raw materials!")
+    print(f"Saved crafts.json: {len(payload['crafts'])} crafts, {len(materials)} mats, {len(boe_flips)} BoE DE items!")
 
 if __name__ == "__main__":
     main()

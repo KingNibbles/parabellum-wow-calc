@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>&lt;Parabellum&gt; — WoW Forever Crafting, Disenchant &amp; Vendor Calculator</title>
+  <title>&lt;Parabellum&gt; — WoW Forever Crafting, Disenchant &amp; Market Flip Calculator</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #090d16; color: #f1f5f9; margin: 0; padding: 24px; }
-    .container { max-width: 1360px; margin: 0 auto; }
+    .container { max-width: 1380px; margin: 0 auto; }
     .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; }
     h1 { color: #fbbf24; margin: 0 0 4px 0; font-size: 24px; }
     .subtitle { color: #94a3b8; margin: 0; font-size: 14px; }
@@ -18,7 +18,7 @@
       background: #1e293b; color: #f8fafc; border: 1px solid #334155;
       border-radius: 6px; padding: 8px 12px; font-size: 13px;
     }
-    input[type="text"] { width: 190px; }
+    input[type="text"] { width: 200px; }
     input[type="number"].skill-input { width: 90px; }
     label.filter-box { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
     button {
@@ -34,7 +34,7 @@
     button.btn-danger { background: #f43f5e25; color: #fda4af; border: 1px solid #f43f5e60; padding: 5px 10px; font-size: 12px; }
     button.btn-danger:hover { background: #f43f5e45; }
 
-    .tab-bar { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
     .tab-btn { background: #1e293b; color: #94a3b8; border: 1px solid #334155; padding: 8px 18px; border-radius: 6px; font-weight: 700; cursor: pointer; }
     .tab-btn.active { background: #fbbf24; color: #090d16; border-color: #fbbf24; }
 
@@ -62,6 +62,8 @@
     th:hover { color: #fbbf24; }
     td { padding: 12px; border-top: 1px solid #1e293b; font-size: 14px; }
     tr.main-row:hover { background: #1e293b80; cursor: pointer; }
+    .wh-link { color: #f8fafc; font-weight: 700; cursor: help; border-bottom: 1px dotted #475569; }
+    .wh-link:hover { color: #fbbf24; border-bottom-color: #fbbf24; }
     .gold { color: #fbbf24; font-weight: 700; }
     .silver { color: #cbd5e1; }
     .copper { color: #fb923c; }
@@ -72,9 +74,11 @@
     .badge-Disenchant { background: #a855f725; color: #d8b4fe; border-color: #a855f760; }
     .badge-List { background: #0ea5e925; color: #7dd3fc; border-color: #0ea5e960; }
     .badge-Loss { background: #f43f5e25; color: #fda4af; border-color: #f43f5e60; }
-    .risk-badge { padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px; }
+    .risk-badge { padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px; display: inline-block; }
     .risk-warn { background: #f59e0b25; color: #fbbf24; border: 1px solid #f59e0b50; }
     .risk-safe { background: #334155; color: #94a3b8; }
+    .deal-good { background: #10b98125; color: #6ee7b7; border: 1px solid #10b98160; }
+    .deal-high { background: #f43f5e20; color: #fda4af; border: 1px solid #f43f5e50; }
     .pagination-bar {
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
       margin-top: 14px; background: #0f172a; border: 1px solid #1e293b; padding: 10px 16px; border-radius: 8px;
@@ -85,14 +89,22 @@
     .reagent-list { list-style: none; padding: 0; margin: 0; }
     .reagent-list li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e293b; font-size: 13px; }
     .source-tag { background: #1e293b; color: #fbbf24; padding: 2px 6px; border-radius: 4px; font-size: 11px; margin-left: 6px; }
+    .custom-tip {
+      position: fixed; display: none; z-index: 9999; pointer-events: none;
+      background: #0f172a; border: 1px solid #fbbf24; border-radius: 8px;
+      padding: 10px 14px; font-size: 12px; color: #f1f5f9;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.8); min-width: 225px; line-height: 1.6;
+    }
+    .custom-tip strong.tip-title { color: #fbbf24; font-size: 13px; display: block; margin-bottom: 4px; border-bottom: 1px solid #1e293b; padding-bottom: 4px; }
   </style>
 </head>
 <body>
+  <div id="itemTooltip" class="custom-tip"></div>
   <div class="container">
     <div class="header">
       <div>
-        <h1>&lt;Parabellum&gt; Crafting, Disenchant &amp; Vendor Calculator</h1>
-        <p class="subtitle">Live AH + Commodities vs. NPC Vendor Sell, Disenchant EV, 24h Deposits &amp; Supply Risk</p>
+        <h1>&lt;Parabellum&gt; Crafting, Disenchant &amp; Market Flip Calculator</h1>
+        <p class="subtitle">Live AH + Commodities vs. NPC Vendor Sell, Disenchant EV, 7-Day Price History &amp; Market Resets</p>
       </div>
       <div style="display:flex; gap:10px; align-items:center;">
         <span id="lastSyncedText" style="font-size:12px; color:#94a3b8; background:#0f172a; border:1px solid #1e293b; padding:6px 10px; border-radius:6px;">Last synced: --</span>
@@ -102,7 +114,8 @@
 
     <div class="tab-bar">
       <button id="tabCraftsBtn" class="tab-btn active" onclick="switchTab('crafts')">Crafting Calculator</button>
-      <button id="tabMatsBtn" class="tab-btn" onclick="switchTab('materials')">Raw Materials &amp; Gathering</button>
+      <button id="tabMatsBtn" class="tab-btn" onclick="switchTab('materials')">Raw Materials &amp; Market Flips</button>
+      <button id="tabBoeBtn" class="tab-btn" onclick="switchTab('boe')">BoE Disenchant Shuffle</button>
     </div>
 
     <div id="queuePanel" class="queue-panel">
@@ -126,6 +139,7 @@
       <div id="queueTotals" class="queue-totals"></div>
     </div>
 
+    <!-- TAB 1: CRAFTING CALCULATOR -->
     <div id="craftsSection">
       <div class="toolbar">
         <input type="text" id="searchInput" oninput="renderTable()" placeholder="Search item name..." />
@@ -167,7 +181,7 @@
 
       <div class="stats-bar">
         <span id="matchCount">Loading recipes...</span>
-        <span>Click + Queue to add items to your shopping list &bull; Click any column header to sort</span>
+        <span>Hover item names for quick price stats &bull; Click any row for reagent breakdown</span>
       </div>
 
       <div class="table-wrap">
@@ -182,7 +196,7 @@
               <th onclick="setSort('net_ah_price')">Safe Net AH &#x2195;</th>
               <th onclick="setSort('profit')">Best Profit &#x2195;</th>
               <th onclick="setSort('margin_pct')">Margin % &#x2195;</th>
-              <th>Action &amp; Supply</th>
+              <th>Action &amp; Deal</th>
               <th>Queue</th>
             </tr>
           </thead>
@@ -207,16 +221,25 @@
       </div>
     </div>
 
+    <!-- TAB 2: RAW MATERIALS & MARKET FLIPS -->
     <div id="materialsSection" style="display:none;">
       <div class="toolbar">
-        <input type="text" id="matSearchInput" oninput="renderMaterials()" placeholder="Search herb, ore, leather, dust..." style="width:260px;" />
+        <input type="text" id="matSearchInput" oninput="renderMaterials()" placeholder="Search herb, ore, leather, dust..." style="width:240px;" />
         <label class="filter-box">
           <input type="checkbox" id="matOnAhOnly" checked onchange="renderMaterials()" />
           Listed on AH Only
         </label>
-        <label class="filter-box" title="Shows raw materials listed on the AH below NPC vendor sell price">
+        <label class="filter-box" title="Listed on AH below NPC vendor sell price">
           <input type="checkbox" id="matVendorFlipsOnly" onchange="renderMaterials()" />
           Vendor Flips Only
+        </label>
+        <label class="filter-box" title="Min buyout is significantly lower than the 2nd lowest seller">
+          <input type="checkbox" id="matResetFlipsOnly" onchange="renderMaterials()" />
+          Market Resets Only
+        </label>
+        <label class="filter-box" title="Current buyout is at least 15% below 7-day average">
+          <input type="checkbox" id="matGoodDealsOnly" onchange="renderMaterials()" />
+          Good Deals Only (&le; -15% Avg)
         </label>
       </div>
       <div class="table-wrap">
@@ -224,14 +247,42 @@
           <thead>
             <tr>
               <th onclick="setMatSort('name')">Material &#x2195;</th>
-              <th onclick="setMatSort('min_buyout')">Min AH Buyout &#x2195;</th>
-              <th onclick="setMatSort('listed_qty')">Active AH Supply &#x2195;</th>
-              <th onclick="setMatSort('vendor_sell_price')">Vendor Sell &#x2195;</th>
+              <th onclick="setMatSort('min_buyout')">Min Buyout &#x2195;</th>
+              <th onclick="setMatSort('avg_7d')">7d Avg &amp; Deal &#x2195;</th>
+              <th onclick="setMatSort('listed_qty')">Supply &#x2195;</th>
+              <th onclick="setMatSort('reset_profit')">Market Reset Profit &#x2195;</th>
               <th onclick="setMatSort('flip_profit')">Vendor Flip Profit &#x2195;</th>
-              <th onclick="setMatSort('vendor_buy_price')">NPC Vendor Buy &#x2195;</th>
+              <th onclick="setMatSort('vendor_sell_price')">Vendor Sell &#x2195;</th>
             </tr>
           </thead>
           <tbody id="matRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: BOE DISENCHANT SHUFFLE -->
+    <div id="boeSection" style="display:none;">
+      <div class="toolbar">
+        <input type="text" id="boeSearchInput" oninput="renderBoe()" placeholder="Search green/blue BoE gear..." style="width:250px;" />
+        <label class="filter-box">
+          <input type="checkbox" id="boeProfitOnly" checked onchange="renderBoe()" />
+          Profitable DE Flips Only
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th onclick="setBoeSort('name')">BoE Item &#x2195;</th>
+              <th onclick="setBoeSort('min_buyout')">AH Buyout &#x2195;</th>
+              <th onclick="setBoeSort('de_value')">Expected DE Value &#x2195;</th>
+              <th onclick="setBoeSort('net_de_value')">Net DE (95%) &#x2195;</th>
+              <th onclick="setBoeSort('profit')">Est. DE Profit &#x2195;</th>
+              <th onclick="setBoeSort('margin_pct')">Margin % &#x2195;</th>
+              <th onclick="setBoeSort('listed_qty')">Supply &amp; Deal &#x2195;</th>
+            </tr>
+          </thead>
+          <tbody id="boeRows"></tbody>
         </table>
       </div>
     </div>
@@ -239,10 +290,59 @@
   <script>
     let allCrafts = [];
     let allMaterials = [];
+    let allBoe = [];
     let craftQueue = [];
     let sortKey = "profit";
     let sortAsc = false;
     let currentPage = 1;
+
+    function whLink(itemId, name) {
+      return `<span class="wh-link" onmouseenter="showTip(event, ${itemId})" onmousemove="moveTip(event)" onmouseleave="hideTip()">${name}</span>`;
+    }
+
+    function showTip(e, itemId) {
+      const tip = document.getElementById("itemTooltip");
+      const item = allCrafts.find(x => x.item_id === itemId)
+                || allMaterials.find(x => x.item_id === itemId)
+                || allBoe.find(x => x.item_id === itemId);
+      if (!item) return;
+
+      const buyout = item.raw_ah_price || item.min_buyout || 0;
+      const vendor = item.vendor_price || item.vendor_sell_price || 0;
+      const deVal = item.de_value || 0;
+      const avg7 = item.avg_7d || 0;
+
+      tip.innerHTML = `
+        <strong class="tip-title">${item.name} <span style="color:#64748b;font-weight:400;">#${itemId}</span></strong>
+        <div>AH Min Buyout: ${buyout > 0 ? formatCopper(buyout) : '<span style="color:#64748b;">None</span>'}</div>
+        <div>7-Day Avg: ${avg7 > 0 ? formatCopper(avg7) : '<span style="color:#64748b;">Building...</span>'}</div>
+        <div>Vendor Sell: ${formatCopper(vendor)}</div>
+        ${deVal > 0 ? `<div>Disenchant EV: ${formatCopper(deVal)}</div>` : ""}
+        <div>Active AH Supply: <strong>${item.listed_qty || 0}</strong></div>
+      `;
+      tip.style.display = "block";
+      moveTip(e);
+    }
+
+    function moveTip(e) {
+      const tip = document.getElementById("itemTooltip");
+      const x = Math.min(window.innerWidth - 250, e.clientX + 14);
+      const y = Math.min(window.innerHeight - 160, e.clientY + 14);
+      tip.style.left = x + "px";
+      tip.style.top = y + "px";
+    }
+
+    function hideTip() {
+      document.getElementById("itemTooltip").style.display = "none";
+    }
+
+    function dealBadge(dealPct) {
+      if (!dealPct || Math.abs(dealPct) < 10) return "";
+      if (dealPct <= -10) {
+        return `<span class="risk-badge deal-good">${Math.abs(dealPct)}% Below Avg</span>`;
+      }
+      return `<span class="risk-badge deal-high">+${dealPct}% Spike</span>`;
+    }
 
     function formatCopper(copper) {
       const sign = copper < 0 ? "-" : "";
@@ -419,10 +519,12 @@
       const data = await res.json();
       allCrafts = data.crafts || [];
       allMaterials = data.materials || [];
+      allBoe = data.boe_flips || [];
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
       renderTable();
       renderQueue();
       renderMaterials();
+      renderBoe();
     }
 
     function renderTable(resetPage = true) {
@@ -490,13 +592,14 @@
           } else {
             supplyHtml = `<span class="risk-badge risk-safe">${c.listed_qty} listed</span>`;
           }
+          supplyHtml += dealBadge(c.deal_pct);
         }
 
         const row = document.createElement("tr");
         row.className = "main-row";
         row.onclick = () => document.getElementById(`detail-${idx}`).classList.toggle("open");
         row.innerHTML = `
-          <td><strong>${c.name}</strong>${batch > 1 ? ` <span style="color:#fbbf24;font-size:12px;">(${batch}x)</span>` : ""}</td>
+          <td>${whLink(c.item_id, c.name)}${batch > 1 ? ` <span style="color:#fbbf24;font-size:12px;">(${batch}x)</span>` : ""}</td>
           <td style="color:#94a3b8">${c.profession} <span style="color:#fbbf24;font-weight:600">(${c.skill_level || 1})</span></td>
           <td>${formatCopper(craftCost)}</td>
           <td>${formatCopper(vendorPrice)}</td>
@@ -527,11 +630,11 @@
                 <ul class="reagent-list">${reagentsHtml}</ul>
               </div>
               <div>
-                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">AH MARKET DETAILS</div>
+                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">AH MARKET &amp; 7-DAY HISTORY</div>
                 <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">
                   Unit AH Min Buyout: <strong>${formatCopper(c.raw_ah_price || 0)}</strong> &bull;
-                  Est. 24h Deposit Fee: <strong>${formatCopper((c.deposit_fee || 0) * batch)}</strong> &bull;
-                  Active AH Supply: <strong>${c.listed_qty || 0}</strong>
+                  7d Avg: <strong>${c.avg_7d > 0 ? formatCopper(c.avg_7d) : 'Building history...'}</strong> &bull;
+                  Est. 24h Deposit: <strong>${formatCopper((c.deposit_fee || 0) * batch)}</strong>
                 </div>
               </div>
             </div>
@@ -540,16 +643,18 @@
         tbody.appendChild(detailRow);
       });
     }
-
     let matSortKey = "min_buyout";
     let matSortAsc = false;
+    let boeSortKey = "profit";
+    let boeSortAsc = false;
 
     function switchTab(tab) {
-      const isCrafts = tab === "crafts";
-      document.getElementById("craftsSection").style.display = isCrafts ? "block" : "none";
-      document.getElementById("materialsSection").style.display = isCrafts ? "none" : "block";
-      document.getElementById("tabCraftsBtn").classList.toggle("active", isCrafts);
-      document.getElementById("tabMatsBtn").classList.toggle("active", !isCrafts);
+      document.getElementById("craftsSection").style.display = tab === "crafts" ? "block" : "none";
+      document.getElementById("materialsSection").style.display = tab === "materials" ? "block" : "none";
+      document.getElementById("boeSection").style.display = tab === "boe" ? "block" : "none";
+      document.getElementById("tabCraftsBtn").classList.toggle("active", tab === "crafts");
+      document.getElementById("tabMatsBtn").classList.toggle("active", tab === "materials");
+      document.getElementById("tabBoeBtn").classList.toggle("active", tab === "boe");
     }
 
     function setMatSort(key) {
@@ -562,6 +667,8 @@
       const q = document.getElementById("matSearchInput").value.trim().toLowerCase();
       const ahOnly = document.getElementById("matOnAhOnly").checked;
       const flipsOnly = document.getElementById("matVendorFlipsOnly").checked;
+      const resetsOnly = document.getElementById("matResetFlipsOnly").checked;
+      const dealsOnly = document.getElementById("matGoodDealsOnly").checked;
 
       const list = allMaterials
         .map(m => ({
@@ -570,7 +677,9 @@
         }))
         .filter(m => !q || m.name.toLowerCase().includes(q))
         .filter(m => !ahOnly || m.min_buyout > 0)
-        .filter(m => !flipsOnly || m.flip_profit > 0);
+        .filter(m => !flipsOnly || m.flip_profit > 0)
+        .filter(m => !resetsOnly || (m.reset_profit || 0) > 0)
+        .filter(m => !dealsOnly || (m.deal_pct || 0) <= -15);
 
       list.sort((a, b) => {
         const va = a[matSortKey] || 0, vb = b[matSortKey] || 0;
@@ -585,17 +694,59 @@
             ? `<span class="profit-pos">+${formatCopper(m.flip_profit)}</span>`
             : `<span style="color:#64748b;">${formatCopper(m.flip_profit)}</span>`;
 
+        const resetHtml = (m.reset_profit || 0) > 0
+          ? `<span class="profit-pos">+${formatCopper(m.reset_profit)}</span> <span style="color:#94a3b8;font-size:11px;">(2nd: ${formatCopperPlain(m.second_buyout)})</span>`
+          : '<span style="color:#64748b;">-</span>';
+
+        const avgHtml = m.avg_7d > 0
+          ? `${formatCopper(m.avg_7d)}${dealBadge(m.deal_pct)}`
+          : '<span style="color:#64748b;">Collecting...</span>';
+
         return `
           <tr>
-            <td><strong>${m.name}</strong></td>
+            <td>${whLink(m.item_id, m.name)}</td>
             <td>${m.min_buyout > 0 ? formatCopper(m.min_buyout) : '<span style="color:#64748b;">Not on AH</span>'}</td>
+            <td>${avgHtml}</td>
             <td>${m.listed_qty || 0} listed</td>
-            <td>${formatCopper(m.vendor_sell_price || 0)}</td>
+            <td>${resetHtml}</td>
             <td>${flipHtml}</td>
-            <td>${m.vendor_buy_price > 0 ? formatCopper(m.vendor_buy_price) : '-'}</td>
+            <td>${formatCopper(m.vendor_sell_price || 0)}</td>
           </tr>
         `;
       }).join("");
+    }
+
+    function setBoeSort(key) {
+      if (boeSortKey === key) boeSortAsc = !boeSortAsc;
+      else { boeSortKey = key; boeSortAsc = (key === "name"); }
+      renderBoe();
+    }
+
+    function renderBoe() {
+      const q = document.getElementById("boeSearchInput").value.trim().toLowerCase();
+      const profitOnly = document.getElementById("boeProfitOnly").checked;
+
+      const list = allBoe
+        .filter(b => !q || b.name.toLowerCase().includes(q))
+        .filter(b => !profitOnly || b.profit > 0);
+
+      list.sort((a, b) => {
+        const va = a[boeSortKey] || 0, vb = b[boeSortKey] || 0;
+        if (typeof va === "string") return boeSortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+        return boeSortAsc ? va - vb : vb - va;
+      });
+
+      document.getElementById("boeRows").innerHTML = list.slice(0, 200).map(b => `
+        <tr>
+          <td>${whLink(b.item_id, b.name)}</td>
+          <td>${formatCopper(b.min_buyout)}</td>
+          <td>${formatCopper(b.de_value)}</td>
+          <td>${formatCopper(b.net_de_value)}</td>
+          <td class="${b.profit > 0 ? 'profit-pos' : 'profit-neg'}">${b.profit > 0 ? '+' : ''}${formatCopper(b.profit)}</td>
+          <td class="${b.margin_pct > 0 ? 'profit-pos' : 'profit-neg'}">${b.margin_pct > 0 ? '+' : ''}${b.margin_pct}%</td>
+          <td>${b.listed_qty || 0} listed${dealBadge(b.deal_pct)}</td>
+        </tr>
+      `).join("");
     }
 
     loadCrafts();
