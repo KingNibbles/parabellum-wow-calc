@@ -115,7 +115,7 @@ def init_db():
             (2453, 210),
             (6373, 1500),
         ]
-        cur.executemany("INSERT INTO ah_prices VALUES (?, ?)", sample_ah)
+        cur.executemany("INSERT INTO ah_prices (item_id,min_buyout) VALUES (?, ?)", sample_ah)
 
     for col in ("second_buyout INTEGER DEFAULT 0", "listed_qty INTEGER DEFAULT 0"):
         try:
@@ -130,6 +130,11 @@ def init_db():
         )
     """)
 
+    cur.execute("""CREATE TABLE IF NOT EXISTS auction_depth (
+        feed TEXT, item_id INTEGER, price INTEGER, qty INTEGER,
+        PRIMARY KEY (feed, item_id, price)
+    )""")
+    cur.execute("UPDATE items SET vendor_buy_price = NULL WHERE vendor_buy_price = 0")
     conn.commit()
     conn.close()
 
@@ -181,7 +186,7 @@ def get_cheapest_cost(item_id, items, recipes, ah_prices, memo=None, visited=Non
     item = items.get(item_id, {})
     candidates = []
 
-    if item.get("vendor_buy_price") is not None:
+    if (item.get("vendor_buy_price") or 0) > 0:
         candidates.append((item["vendor_buy_price"], "NPC Vendor"))
 
     if item_id in ah_prices and ah_prices[item_id] > 0:
@@ -278,6 +283,7 @@ def list_crafts():
             line_cost = unit_cost * qty
             total_craft_cost += line_cost
             breakdown.append({
+                "item_id": r_id,
                 "name": items[r_id]["name"],
                 "qty": qty,
                 "unit_cost": round(unit_cost),
@@ -323,6 +329,7 @@ def list_crafts():
             "item_id": item_id,
             "name": items[item_id]["name"],
             "profession": recipe["profession"],
+            "output_qty": recipe["output_qty"],
             "skill_level": recipe.get("skill_level", 1),
             "craft_cost": craft_cost,
             "vendor_price": vendor_price,
@@ -410,52 +417,55 @@ def sync_blizzard():
     ah_url = "https://" + api_host + f"/data/wow/ruleset/{RULESET_ID}/auctions/{AUCTION_HOUSE_ID}"
     ah_res = requests.get(ah_url, params=params, headers=headers, timeout=30)
     ah_res.raise_for_status()
-    auctions = ah_res.json().get("auctions", [])
+    realm = ah_res.json()["auctions"]
+    comm_url = ah_url + "/commodities"
+    try:
+        response = requests.get(comm_url, params=params, headers=headers, timeout=30)
+        response.raise_for_status()
+        commodities = response.json()["auctions"]
+        if not isinstance(commodities, list):
+            raise ValueError("Invalid commodity snapshot")
+    except (requests.RequestException, KeyError, ValueError, TypeError):
+        commodities = None
 
-    # 2. Fetch Region Commodities (cloth, bolts, herbs, bars, leather, threads)
-    comm_url = "https://" + api_host + f"/data/wow/ruleset/{RULESET_ID}/auctions/{AUCTION_HOUSE_ID}/commodities"
-    comm_res = requests.get(comm_url, params=params, headers=headers, timeout=30)
-    if comm_res.status_code == 200:
-        auctions.extend(comm_res.json().get("auctions", []))
-
-    item_listings = {}
-    for a in auctions:
-        unit_price = a.get("unit_price", 0)
-        buyout = a.get("buyout", 0)
-        qty = a.get("quantity", 1)
-        item_id = a.get("item", {}).get("id")
-        if not item_id:
-            continue
-
-        price = unit_price if unit_price > 0 else (buyout // qty if buyout > 0 else 0)
-        if price > 0:
-            if item_id not in item_listings:
-                item_listings[item_id] = {"prices": [], "qty": 0}
-            item_listings[item_id]["prices"].append(price)
-            item_listings[item_id]["qty"] += qty
-
-    conn = get_db()
-    for item_id, info in item_listings.items():
-        prices = sorted(info["prices"])
-        min_p = prices[0]
-        safe_p = prices[min(len(prices) - 1, max(1, len(prices) // 4))] if len(prices) > 1 else min_p
-        total_qty = info["qty"]
-        conn.execute(
-            """
-            INSERT INTO ah_prices (item_id, min_buyout, second_buyout, listed_qty)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(item_id) DO UPDATE SET
-                min_buyout = excluded.min_buyout,
-                second_buyout = excluded.second_buyout,
-                listed_qty = excluded.listed_qty
-            """,
-            (item_id, min_p, safe_p, total_qty),
-        )
     now_ts = int(time.time())
-    conn.execute(
-        "INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('last_synced', ?)",
-        (str(now_ts),),
-    )
-    conn.commit()
-    conn.close()
-    return {"status": "ok", "updated_items": len(item_listings), "last_synced": now_ts}
+    conn = get_db()
+    try:
+        with conn:
+            conn.execute("DELETE FROM ah_prices")
+            for feed, auctions in (("realm", realm), ("commodities", commodities)):
+                conn.execute("DELETE FROM auction_depth WHERE feed = ?", (feed,))
+                if auctions is None and feed == "commodities":
+                    continue  # Preserve last success time, exclude stale offers.
+                if not isinstance(auctions, list):
+                    raise ValueError("Invalid auction snapshot")
+                levels = {}
+                for auction in auctions:
+                    qty = auction.get("quantity", 1)
+                    if qty <= 0:
+                        continue
+                    price = auction.get("unit_price") or (auction.get("buyout", 0) // qty)
+                    item_id = auction.get("item", {}).get("id")
+                    if item_id and price > 0:
+                        key = (item_id, price)
+                        levels[key] = levels.get(key, 0) + qty
+                conn.executemany("INSERT INTO auction_depth VALUES (?, ?, ?, ?)",
+                                 ((feed, item, price, qty) for (item, price), qty in levels.items()))
+                conn.execute("INSERT OR REPLACE INTO sync_meta VALUES (?, ?)", (feed, str(now_ts)))
+
+            rows = conn.execute("""SELECT item_id, price, SUM(qty) AS qty FROM auction_depth
+                                   GROUP BY item_id, price ORDER BY item_id, price""")
+            by_item = {}
+            for row in rows:
+                by_item.setdefault(row["item_id"], []).append((row["price"], row["qty"]))
+            for item, levels in by_item.items():
+                reference = min(len(levels) - 1, max(1, len(levels) // 4))
+                conn.execute("""INSERT INTO ah_prices (item_id,min_buyout,second_buyout,listed_qty)
+                                VALUES (?, ?, ?, ?)""",
+                             (item, levels[0][0], levels[reference][0], sum(q for _, q in levels)))
+            conn.execute("INSERT OR REPLACE INTO sync_meta VALUES ('last_synced', ?)", (str(now_ts),))
+            conn.execute("INSERT OR REPLACE INTO sync_meta VALUES ('commodities_stale', ?)",
+                         ("1" if commodities is None else "0",))
+    finally:
+        conn.close()
+    return {"status": "ok", "updated_items": len(by_item), "last_synced": now_ts}
