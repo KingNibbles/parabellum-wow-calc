@@ -141,6 +141,13 @@
 
     <!-- TAB 1: CRAFTING CALCULATOR -->
     <div id="craftsSection">
+      <details class="queue-box">
+        <summary>What can I craft with my gold?</summary>
+        <label>Budget in gold <input type="number" id="goldBudget" value="4" min="0.0001" step="0.0001"></label>
+        <button type="button" onclick="showBudget()">Find affordable crafts</button>
+        <p>Highest estimated profit within budget per recipe, buying ingredients directly at listed auction tiers or vendor prices. Uses the profession and skill filters. Each option spends the budget independently. Profit assumes the full output sells at the estimated return.</p>
+        <div id="budgetResult" aria-live="polite"></div>
+      </details>
       <div class="toolbar">
         <input type="text" id="searchInput" oninput="renderTable()" placeholder="Search item name..." />
 
@@ -166,7 +173,7 @@
           <option value="Loss">Loss Only</option>
         </select>
 
-        <input type="number" id="batchQty" value="1" min="1" max="9999" oninput="renderTable(false)" title="Custom craft quantity" style="width: 85px;" placeholder="Qty" />
+        <label>Items wanted <input type="number" id="batchQty" value="1" min="1" max="9999" oninput="renderTable(false)" title="Custom craft quantity" style="width: 85px;" placeholder="Qty" /></label>
 
         <label class="filter-box">
           <input type="checkbox" id="profitOnly" onchange="renderTable()" />
@@ -400,6 +407,101 @@
       document.getElementById("queuePanel").classList.toggle("active");
     }
 
+    function batchQuote(c, wanted) {
+      const yieldPerCraft = c.output_qty || 1;
+      const runs = Math.ceil(wanted / yieldPerCraft);
+      const produced = runs * yieldPerCraft;
+      const cost = runs * c.breakdown.reduce((sum, reagent) => sum + reagent.total_cost, 0);
+      const proceeds = Math.max(c.net_ah_price, c.vendor_price, c.de_value || 0) * produced;
+      return { runs, produced, cost, profit: proceeds - cost };
+    }
+
+    let marketDepth = null;
+    let vendorOffers = {};
+
+    function purchasePlan(c, runs) {
+      let cost = 0;
+      const purchases = [];
+      for (const reagent of c.breakdown) {
+        let needed = runs * reagent.qty;
+        const vendor = vendorOffers[reagent.item_id] || Infinity;
+        for (const [price, available] of marketDepth[reagent.item_id] || []) {
+          if (!needed || price >= vendor) break;
+          const take = Math.min(needed, available);
+          cost += take * price;
+          purchases.push({ name: reagent.name, quantity: take, price, source: "AH" });
+          needed -= take;
+        }
+        if (needed > 0) {
+          if (!Number.isFinite(vendor)) return null;
+          purchases.push({ name: reagent.name, quantity: needed, price: vendor, source: "Vendor" });
+          cost += needed * vendor;
+        }
+      }
+      return { cost, purchases };
+    }
+
+    function affordableRuns(c, budget) {
+      // Every reagent costs at least one copper per unit.
+      let low = 0;
+      let high = Math.floor(budget / c.breakdown.reduce((sum, b) => sum + b.qty, 0));
+      while (low < high) {
+        const mid = low + Math.ceil((high - low) / 2);
+        const plan = purchasePlan(c, mid);
+        if (plan && plan.cost <= budget) low = mid;
+        else high = mid - 1;
+      }
+      return low;
+    }
+
+    function showBudget() {
+      const budget = Math.round(document.getElementById("goldBudget").valueAsNumber * 10000);
+      const result = document.getElementById("budgetResult");
+      result.replaceChildren();
+      if (!marketDepth) { result.textContent = "Market depth is available after the next successful export."; return; }
+      if (!Number.isSafeInteger(budget) || budget < 1) { result.textContent = "Enter a positive gold budget."; return; }
+      const prof = document.getElementById("profFilter").value;
+      const maxSkill = document.getElementById("maxSkillInput").valueAsNumber;
+      const plans = [];
+      for (const c of allCrafts) {
+        if (!c.breakdown.length || (prof !== "ALL" && prof !== c.profession) || c.skill_level > maxSkill) continue;
+        const maximum = affordableRuns(c, budget);
+        if (!maximum) continue;
+        const returnPerRun = c.output_qty * Math.max(c.net_ah_price, c.vendor_price, c.de_value || 0);
+        // As cheaper offers run out, each additional craft costs at least as much as the last.
+        let low = 0;
+        let high = maximum;
+        while (low < high) {
+          const mid = low + Math.ceil((high - low) / 2);
+          const extraCost = purchasePlan(c, mid).cost - purchasePlan(c, mid - 1).cost;
+          if (extraCost < returnPerRun) low = mid;
+          else high = mid - 1;
+        }
+        const runs = low;
+        if (!runs) continue;
+        const { cost, purchases } = purchasePlan(c, runs);
+        const produced = runs * c.output_qty;
+        const profit = produced * Math.max(c.net_ah_price, c.vendor_price, c.de_value || 0) - cost;
+        if (profit > 0) plans.push({ c, runs, maximum, produced, cost, purchases, profit });
+      }
+      plans.sort((a, b) => b.profit - a.profit);
+      if (!plans.length) result.textContent = "No profitable full batch found at this budget.";
+      for (const plan of plans.slice(0, 10)) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = plan.c.name + " · " + plan.runs + " crafts → " + plan.produced
+          + " items (" + plan.maximum + " crafts affordable) · Spend " + formatCopperPlain(plan.cost) + " · Estimated profit "
+          + formatCopperPlain(plan.profit) + " (" + plan.c.best_action + ")";
+        details.append(summary);
+        for (const buy of plan.purchases) {
+          const line = document.createElement("div");
+          line.textContent = buy.quantity + " × " + buy.name + " at " + formatCopperPlain(buy.price) + " each · " + buy.source;
+          details.append(line);
+        }
+        result.append(details);
+      }
+    }
+
     function addToQueue(event, itemId) {
       event.stopPropagation();
       const batch = Math.max(1, parseInt(document.getElementById("batchQty").value, 10) || 1);
@@ -450,8 +552,9 @@
       craftsList.innerHTML = craftQueue.map(q => {
         const c = allCrafts.find(item => item.item_id === q.item_id);
         if (!c) return "";
-        const lineCost = c.craft_cost * q.qty;
-        const lineProfit = c.profit * q.qty;
+        const quote = batchQuote(c, q.qty);
+        const lineCost = quote.cost;
+        const lineProfit = quote.profit;
         grandCost += lineCost;
         grandProfit += lineProfit;
 
@@ -460,12 +563,12 @@
           if (!combinedMats[key]) {
             combinedMats[key] = { name: b.name, source: b.source, qty: 0, total_cost: 0 };
           }
-          combinedMats[key].qty += b.qty * q.qty;
-          combinedMats[key].total_cost += b.total_cost * q.qty;
+          combinedMats[key].qty += b.qty * quote.runs;
+          combinedMats[key].total_cost += b.total_cost * quote.runs;
         });
 
         return `<li>
-          <span><strong>${q.qty}x ${c.name}</strong> <span style="color:#94a3b8;font-size:12px;">(${c.best_action})</span></span>
+          <span><strong>${q.qty} wanted · ${quote.runs} crafts → ${quote.produced}x ${c.name}</strong> <span style="color:#94a3b8;font-size:12px;">(${c.best_action})</span></span>
           <span>
             <span class="${lineProfit >= 0 ? 'profit-pos' : 'profit-neg'}" style="margin-right:10px;">${lineProfit >= 0 ? '+' : ''}${formatCopper(lineProfit)}</span>
             <button class="btn-danger" onclick="removeFromQueue(${c.item_id})">X</button>
@@ -495,14 +598,15 @@
       craftQueue.forEach(q => {
         const c = allCrafts.find(item => item.item_id === q.item_id);
         if (!c) return;
-        lines.push(`Craft: ${q.qty}x ${c.name} (${c.best_action})`);
+        const quote = batchQuote(c, q.qty);
+        lines.push(`Craft: ${quote.runs} crafts → ${quote.produced}x ${c.name} (${c.best_action})`);
         c.breakdown.forEach(b => {
           const key = `${b.name}|${b.source}`;
           if (!combinedMats[key]) {
             combinedMats[key] = { name: b.name, source: b.source, qty: 0, total_cost: 0 };
           }
-          combinedMats[key].qty += b.qty * q.qty;
-          combinedMats[key].total_cost += b.total_cost * q.qty;
+          combinedMats[key].qty += b.qty * quote.runs;
+          combinedMats[key].total_cost += b.total_cost * quote.runs;
         });
       });
 
@@ -517,10 +621,13 @@
     async function loadCrafts() {
       const res = await fetch(`crafts.json?t=${Date.now()}`);
       const data = await res.json();
+      marketDepth = data.depth || null;
+      vendorOffers = data.vendors || {};
       allCrafts = data.crafts || [];
       allMaterials = data.materials || [];
       allBoe = data.boe_flips || [];
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
+      if (data.commodities_stale) document.getElementById("lastSyncedText").textContent += " · Commodities unavailable; last success: " + (data.commodity_time ? formatTimeAgo(data.commodity_time) : "unknown");
       renderTable();
       renderQueue();
       renderMaterials();
@@ -567,7 +674,7 @@
       document.getElementById("prevBtn").disabled = currentPage <= 1;
       document.getElementById("nextBtn").disabled = currentPage >= totalPages;
       document.getElementById("matchCount").textContent =
-        `Showing ${filtered.length === 0 ? 0 : startIdx + 1}–${Math.min(startIdx + pageSize, filtered.length)} of ${filtered.length} matching recipes (Multiplier: ${batch}x)`;
+        `Showing ${filtered.length === 0 ? 0 : startIdx + 1}–${Math.min(startIdx + pageSize, filtered.length)} of ${filtered.length} matching recipes (${batch} items wanted)`;
 
       const tbody = document.getElementById("craftRows");
       tbody.innerHTML = "";
@@ -578,11 +685,12 @@
                          : c.best_action === "List on AH" ? "badge-List"
                          : "badge-Loss";
 
-        const craftCost = c.craft_cost * batch;
-        const vendorPrice = c.vendor_price * batch;
-        const deValue = (c.de_value || 0) * batch;
-        const netAhPrice = c.net_ah_price * batch;
-        const profit = c.profit * batch;
+        const quote = batchQuote(c, batch);
+        const craftCost = quote.cost;
+        const vendorPrice = c.vendor_price * quote.produced;
+        const deValue = (c.de_value || 0) * quote.produced;
+        const netAhPrice = c.net_ah_price * quote.produced;
+        const profit = quote.profit;
         const marginPct = c.margin_pct !== undefined ? c.margin_pct : 0;
 
         let supplyHtml = "";
@@ -617,8 +725,8 @@
         detailRow.className = "detail-row";
         const reagentsHtml = c.breakdown.map(b =>
           `<li>
-            <span>${b.qty * batch}x ${b.name} <span class="source-tag">${b.source}</span></span>
-            <span>${formatCopper(b.total_cost * batch)}</span>
+            <span>${b.qty * quote.runs}x ${b.name} <span class="source-tag">${b.source}</span></span>
+            <span>${formatCopper(b.total_cost * quote.runs)}</span>
           </li>`
         ).join("");
 
@@ -626,7 +734,7 @@
           <td colspan="10">
             <div class="detail-grid">
               <div>
-                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">RECURSIVE COMPONENT PATH (${batch}x)</div>
+                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">${quote.runs} crafts · ${quote.produced} items · ${quote.produced - batch} surplus</div>
                 <ul class="reagent-list">${reagentsHtml}</ul>
               </div>
               <div>
@@ -634,7 +742,7 @@
                 <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">
                   Unit AH Min Buyout: <strong>${formatCopper(c.raw_ah_price || 0)}</strong> &bull;
                   7d Avg: <strong>${c.avg_7d > 0 ? formatCopper(c.avg_7d) : 'Building history...'}</strong> &bull;
-                  Est. 24h Deposit: <strong>${formatCopper((c.deposit_fee || 0) * batch)}</strong>
+                  Est. 24h Deposit: <strong>${formatCopper((c.deposit_fee || 0) * quote.produced)}</strong>
                 </div>
               </div>
             </div>
