@@ -62,7 +62,7 @@ def enrich_unknown_ah_items(conn, limit=150):
             iclass = (data.get("item_class") or {}).get("name", "")
             conn.execute("""
                 INSERT OR IGNORE INTO items (item_id, name, vendor_sell_price, vendor_buy_price, item_level, quality, item_class)
-                VALUES (?, ?, ?, 0, ?, ?, ?)
+                VALUES (?, ?, ?, NULL, ?, ?, ?)
             """, (iid, name, sell_price, ilvl, qual, iclass))
             added += 1
         except Exception:
@@ -235,6 +235,8 @@ def get_boe_de_flips(conn, avg_map):
 def main():
     print("Syncing live Blizzard Auction House data...")
     sync_res = sync_blizzard()
+    if sync_res.get("status") != "ok":
+        raise RuntimeError(sync_res.get("message", "Auction sync failed"))
     print(f"Synced {sync_res.get('updated_items', 0)} items.")
 
     conn = get_db()
@@ -255,10 +257,21 @@ def main():
 
     materials = get_raw_materials(conn, avg_map)
     boe_flips = get_boe_de_flips(conn, avg_map)
+    depth = {}
+    for row in conn.execute("""SELECT item_id, price, SUM(qty) AS qty FROM auction_depth
+                               GROUP BY item_id, price ORDER BY item_id, price"""):
+        depth.setdefault(row["item_id"], []).append([row["price"], row["qty"]])
+    sync = dict(conn.execute("SELECT key, value FROM sync_meta"))
+    vendors = {i: item["vendor_buy_price"] for i, item in payload["items"].items()
+               if (item.get("vendor_buy_price") or 0) > 0}
     conn.close()
 
     light_payload = {
         "crafts": payload["crafts"],
+        "depth": depth,
+        "vendors": vendors,
+        "commodities_stale": sync.get("commodities_stale") == "1",
+        "commodity_time": int(sync.get("commodities", 0)),
         "materials": materials,
         "boe_flips": boe_flips,
         "last_synced": now_ts,
