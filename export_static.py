@@ -267,6 +267,7 @@ def main():
     conn.close()
 
     light_payload = {
+        "recipe_skill_audit_version": 1,
         "crafts": payload["crafts"],
         "depth": depth,
         "vendors": vendors,

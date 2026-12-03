@@ -7,6 +7,7 @@ import requests
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from recipe_skills import recipe_skill
 
 app = FastAPI()
 DB_PATH = "wow_forever.db"
@@ -164,7 +165,10 @@ def load_data():
             "output_item_id": r["output_item_id"],
             "output_qty": r["output_qty"],
             "profession": r["profession"],
-            "skill_level": r["skill_level"] if "skill_level" in r.keys() else 1,
+            "skill_level": recipe_skill(
+                r["output_item_id"], r["profession"], r["output_qty"], reagents,
+                r["skill_level"] if "skill_level" in r.keys() else None,
+            ),
             "reagents": reagents,
         }
     conn.close()
@@ -330,7 +334,7 @@ def list_crafts():
             "name": items[item_id]["name"],
             "profession": recipe["profession"],
             "output_qty": recipe["output_qty"],
-            "skill_level": recipe.get("skill_level", 1),
+            "skill_level": recipe.get("skill_level"),
             "craft_cost": craft_cost,
             "vendor_price": vendor_price,
             "de_value": de_value,
