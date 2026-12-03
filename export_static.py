@@ -232,6 +232,14 @@ def get_boe_de_flips(conn, avg_map):
     flips.sort(key=lambda x: x["profit"], reverse=True)
     return flips
 
+def build_auction_lookup(depth, items, avg_map):
+    # Keep every current auction item, even if its name isn't in our catalog.
+    return {
+        item_id: [(items.get(item_id) or {}).get("name"), avg_map.get(item_id) or None]
+        for item_id in depth
+    }
+
+
 def main():
     print("Syncing live Blizzard Auction House data...")
     sync_res = sync_blizzard()
@@ -270,6 +278,7 @@ def main():
         "recipe_skill_audit_version": 1,
         "crafts": payload["crafts"],
         "depth": depth,
+        "auction_lookup": build_auction_lookup(depth, payload["items"], avg_map),
         "vendors": vendors,
         "commodities_stale": sync.get("commodities_stale") == "1",
         "commodity_time": int(sync.get("commodities", 0)),
