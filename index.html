@@ -253,7 +253,7 @@
           <option value="Tailoring">Tailoring</option>
         </select>
 
-        <input type="number" id="maxSkillInput" class="skill-input" aria-label="Maximum profession skill" min="1" max="315" oninput="renderTable()" placeholder="Max Skill" />
+        <input type="number" id="maxSkillInput" class="skill-input" aria-label="Maximum profession skill" min="1" oninput="renderTable()" placeholder="Max Skill" title="Setting a cap excludes recipes with unknown requirements." />
 
         <select id="actionFilter" aria-label="Best selling route" onchange="renderTable()">
           <option value="ALL">All Actions</option>
@@ -629,6 +629,16 @@
       return low;
     }
 
+    function knownRecipeSkill(recipe) {
+      return Number.isInteger(recipe.skill_level) && recipe.skill_level > 0 ? recipe.skill_level : null;
+    }
+
+    function matchesSkillCap(recipe, cap) {
+      if (!Number.isFinite(cap)) return true;
+      const skill = knownRecipeSkill(recipe);
+      return skill !== null && skill <= cap;
+    }
+
     function showBudget() {
       const budget = Math.round(document.getElementById("goldBudget").valueAsNumber * 10000);
       const result = document.getElementById("budgetResult");
@@ -639,7 +649,7 @@
       const maxSkill = document.getElementById("maxSkillInput").valueAsNumber;
       const plans = [];
       for (const c of allCrafts) {
-        if (!c.breakdown.length || (prof !== "ALL" && prof !== c.profession) || c.skill_level > maxSkill) continue;
+        if (!c.breakdown.length || (prof !== "ALL" && prof !== c.profession) || !matchesSkillCap(c, maxSkill)) continue;
         const maximum = affordableRuns(c, budget);
         if (!maximum) continue;
         const returnPerRun = c.output_qty * Math.max(c.net_ah_price, c.vendor_price, c.de_value || 0);
@@ -814,7 +824,9 @@
       const data = await res.json();
       marketDepth = data.depth || null;
       vendorOffers = data.vendors || {};
-      allCrafts = data.crafts || [];
+      // A cached, pre-audit export may still use 1 for missing ranks.
+      allCrafts = (data.crafts || []).map(c => !data.recipe_skill_audit_version && c.skill_level === 1
+        ? { ...c, skill_level: null } : c);
       allMaterials = data.materials || [];
       allBoe = data.boe_flips || [];
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
@@ -839,16 +851,18 @@
       const filtered = allCrafts
         .filter(c => !search || c.name.toLowerCase().includes(search))
         .filter(c => prof === "ALL" || c.profession === prof)
-        .filter(c => isNaN(maxSkillVal) || (c.skill_level || 1) <= maxSkillVal)
+        .filter(c => matchesSkillCap(c, maxSkillVal))
         .map(c => ({ c, quote: craftMarketQuote(c, batch) }))
         .filter(({ quote }) => actionFilter === "ALL" || quote.action === actionFilter)
         .filter(({ quote }) => !profitOnly || quote.profit > 0)
         .filter(({ c, quote }) => !hideRisky || quote.action !== "List on AH" || c.risk_flag === "Safe");
 
       const quoteSortKey = { craft_cost: "cost", raw_ah_price: "listing", ah_profit: "ahProfit", profit: "profit", margin_pct: "margin" }[sortKey];
+      const sortValue = ({ c, quote }) => sortKey === "skill_level" ? knownRecipeSkill(c)
+        : quoteSortKey ? quote[quoteSortKey] : c[sortKey];
       filtered.sort((a, b) => {
-        const valA = quoteSortKey ? a.quote[quoteSortKey] : a.c[sortKey];
-        const valB = quoteSortKey ? b.quote[quoteSortKey] : b.c[sortKey];
+        const valA = sortValue(a);
+        const valB = sortValue(b);
         if (valA == null) return valB == null ? 0 : 1;
         if (valB == null) return -1;
         if (typeof valA === "string") {
@@ -896,7 +910,7 @@
 
         row.innerHTML = `
           <td>${whLink(c.item_id, escapePriceLabel(c.name))}
-            <span class="item-meta">${escapePriceLabel(c.profession)} · Skill ${c.skill_level || 1}</span>
+            <span class="item-meta">${escapePriceLabel(c.profession)} · ${knownRecipeSkill(c) === null ? 'Skill unknown' : 'Skill ' + knownRecipeSkill(c)}</span>
             <button type="button" class="craft-detail-toggle" aria-expanded="false" aria-controls="detail-${idx}">Price breakdown <span aria-hidden="true">⌄</span></button></td>
           <td data-label="Materials cost">${quote.cost === null ? (marketDepth ? 'Not enough stock' : 'Price data unavailable') : formatCopper(quote.cost)}</td>
           <td data-label="Lowest AH / item">${showPrice(quote.listing)}</td>
