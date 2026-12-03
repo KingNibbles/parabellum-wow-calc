@@ -117,6 +117,10 @@
     .queue-material .buy-lines { display:grid; gap:2px; margin-top:4px; }
     .queue-material > span:last-child { white-space:nowrap; }
     .queue-warning { color:var(--bright); }
+    .owned-field { display:grid; gap:3px; color:var(--muted); font-size:12px; }
+    .owned-field input[type="number"] { width:96px; }
+    .queue-owned-note { flex:1 0 100%; margin:0; }
+    .queue-owned-status { color:var(--bright); }
     #queueCopyStatus:empty { display:none; }
     .queue-list li,.reagent-list li { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--edge); }
     .queue-totals { margin-top:12px; padding-top:10px; border-top:1px solid var(--edge); }
@@ -233,11 +237,13 @@
           <ul id="queuedCraftsList" class="queue-list"></ul>
         </div>
         <div class="queue-box">
-          <h3>Combined Raw Materials to Buy</h3>
+          <h3>Combined Materials</h3>
+          <p class="item-meta">Enter what you already own. These counts reset when you reload.</p>
           <ul id="shoppingMaterialsList" class="queue-list"></ul>
         </div>
       </div>
       <div id="queueTotals" class="queue-totals" aria-live="polite"></div>
+      <p id="queueOwnedStatus" class="item-meta queue-owned-status" role="status" hidden></p>
       <div id="queueCopyStatus" class="item-meta" role="status"></div>
     </div>
 
@@ -451,6 +457,7 @@
     let auctionLookup = [];
     let lookupPage = 1;
     let craftQueue = [];
+    const ownedMaterials = new Map();
     let sortKey = "profit";
     let sortAsc = false;
     let currentPage = 1;
@@ -791,13 +798,45 @@
         }
       }
       const hasSnapshot = marketDepth !== null;
-      const materials = [...demand.values()].map(input => hasSnapshot
-        ? quoteReagent(input, 1)
-        : { name: input.name, quantity: input.qty, cost: 0, needed: null, purchases: [] });
+      const materials = [...demand.values()].map(input => {
+        const owned = ownedMaterials.get(input.item_id) || 0;
+        const fromStock = Math.min(owned, input.qty);
+        const toBuy = input.qty - fromStock;
+        const cash = hasSnapshot ? quoteReagent({ ...input, qty: toBuy }, 1)
+          : { cost: 0, needed: toBuy ? null : 0, purchases: [] };
+        // Price the whole requirement once to value the owned units at replacement
+        // cost without counting the cheap units already allocated to our purchases.
+        const replacement = fromStock && hasSnapshot ? quoteReagent(input, 1) : cash;
+        const ownedValue = !fromStock ? 0
+          : hasSnapshot && replacement.needed === 0 ? replacement.cost - cash.cost : null;
+        return { ...cash, id: input.item_id, name: input.name, quantity: input.qty, owned, fromStock, toBuy, ownedValue };
+      });
       materials.sort((a,b) => b.cost - a.cost || a.name.localeCompare(b.name));
       const subtotal = materials.reduce((sum, material) => sum + material.cost, 0);
-      const complete = items.length > 0 && hasSnapshot && !unpricedRecipe && !materials.some(m => m.needed > 0);
-      return { items, materials, subtotal, hasSnapshot, unpricedRecipe, complete, profit: complete ? proceeds - subtotal : null };
+      const cashComplete = items.length > 0 && !unpricedRecipe && materials.every(m => m.needed === 0);
+      const usingOwned = materials.some(m => m.fromStock > 0);
+      const ownedValue = materials.every(m => m.ownedValue !== null)
+        ? materials.reduce((sum, m) => sum + m.ownedValue, 0) : null;
+      const marketCost = cashComplete && ownedValue !== null ? subtotal + ownedValue : null;
+      return { items, materials, subtotal, hasSnapshot, unpricedRecipe, cashComplete, usingOwned, ownedValue, marketCost,
+        profit: marketCost === null ? null : proceeds - marketCost };
+    }
+
+    function setOwnedMaterial(itemId, field) {
+      const value = field.value.trim() === "" ? 0 : field.valueAsNumber;
+      const status = document.getElementById("queueOwnedStatus");
+      if (!Number.isSafeInteger(value) || value < 0 || value > 999999) {
+        field.value = String(ownedMaterials.get(itemId) || 0);
+        status.hidden = false;
+        status.textContent = "Enter a whole number from 0 to 999,999.";
+        return;
+      }
+      if (value) ownedMaterials.set(itemId, value);
+      else ownedMaterials.delete(itemId);
+      status.hidden = true;
+      const focused = document.activeElement === field;
+      renderQueue();
+      if (focused) document.getElementById(`owned-${itemId}`)?.focus();
     }
 
     function renderQueue() {
@@ -828,21 +867,27 @@
         <li class="queue-material">
           <div><strong>${m.quantity.toLocaleString()} × ${escapePriceLabel(m.name)}</strong>
             <div class="item-meta buy-lines">
+              <span>${m.fromStock.toLocaleString()} from inventory · ${m.toBuy.toLocaleString()} to buy</span>
               ${m.purchases.map(p => `<span>${p.quantity.toLocaleString()} at ${formatCopper(p.price)} each · ${p.source}</span>`).join("")}
               ${m.needed > 0 ? `<strong class="queue-warning">${m.needed.toLocaleString()} short in this snapshot</strong>` : ""}
+              ${m.needed === null ? '<span>Price data unavailable</span>' : ""}
             </div>
           </div>
-          <span>${!quote.hasSnapshot ? '–' : m.needed > 0 ? `${formatCopper(m.cost)} priced` : formatCopper(m.cost)}</span>
+          <label class="owned-field">I already own
+            <input type="number" id="owned-${m.id}" aria-label="I already own: ${escapePriceLabel(m.name).replaceAll('"','&quot;')}" min="0" max="999999" step="1" value="${m.owned}" onchange="setOwnedMaterial(${m.id}, this)" onkeydown="if(event.key === 'Enter') this.blur()" />
+            <strong>${m.needed === null ? '–' : m.needed > 0 ? `${formatCopper(m.cost)} priced` : formatCopper(m.cost)}</strong>
+          </label>
         </li>`).join("");
 
-      if (!quote.hasSnapshot) {
-        totalsEl.innerHTML = '<strong class="queue-warning">Auction price tiers are unavailable. No total or profit estimate yet.</strong>';
-      } else if (!quote.complete) {
-        totalsEl.innerHTML = `<div>Priced materials only: <strong>${formatCopper(quote.subtotal)}</strong></div>
-          <strong class="queue-warning">${quote.unpricedRecipe ? "Some recipe requirements are unknown." : "Not enough stock for the full queue."} No profit estimate.</strong>`;
+      if (!quote.cashComplete) {
+        totalsEl.innerHTML = `<div>Priced purchases only: <strong>${formatCopper(quote.subtotal)}</strong></div>
+          <strong class="queue-warning">${quote.unpricedRecipe ? "Some recipe requirements are unknown."
+            : !quote.hasSnapshot ? "Auction price tiers are unavailable." : "Not enough stock for the full queue."} No profit estimate.</strong>`;
       } else {
-        totalsEl.innerHTML = `<div>Total material cost: <strong>${formatCopper(quote.subtotal)}</strong></div>
-          <div>Estimated net profit: ${showProfit(quote.profit)}</div>`;
+        totalsEl.innerHTML = `<div>Gold to spend: <strong>${formatCopper(quote.subtotal)}</strong></div>
+          ${quote.usingOwned ? `<div>Owned mats value: <strong>${quote.ownedValue === null ? 'Unpriced' : formatCopper(quote.ownedValue)}</strong></div>` : ""}
+          <div>Estimated net profit: ${quote.profit === null ? '<span class="queue-warning">Unavailable</span>' : showProfit(quote.profit)}</div>
+          ${quote.usingOwned ? '<p class="item-meta queue-owned-note">Owned mats are valued at the cost to replace them, using the next available tiers after the purchases above.</p>' : ""}`;
       }
     }
 
@@ -851,14 +896,17 @@
       for (const item of quote.items) lines.push(`${item.name}: ${item.runs} crafts → ${item.produced} items`);
       lines.push("", "Combined materials:");
       for (const m of quote.materials) {
-        lines.push(`- ${m.quantity} × ${m.name}`);
+        lines.push(`- ${m.name}: ${m.quantity} needed · ${m.fromStock} owned · ${m.toBuy} to buy`);
         for (const p of m.purchases) lines.push(`  ${p.quantity} × ${formatCopperPlain(p.price)} each [${p.source}]`);
         if (m.needed > 0) lines.push(`  ${m.needed} short in this snapshot`);
+        if (m.needed === null) lines.push("  Price data unavailable");
       }
-      if (!quote.hasSnapshot) lines.push("", "Auction price tiers unavailable. No total or profit estimate.");
-      else if (!quote.complete) lines.push("", `Priced materials only: ${formatCopperPlain(quote.subtotal)}. Incomplete quote; no profit estimate.`);
-      else lines.push("", `Total material cost: ${formatCopperPlain(quote.subtotal)}`,
-        `Estimated net profit: ${quote.profit < 0 ? "-" : ""}${formatCopperPlain(quote.profit)}`);
+      if (!quote.cashComplete) lines.push("", `Priced purchases only: ${formatCopperPlain(quote.subtotal)}. Incomplete quote; no profit estimate.`);
+      else {
+        lines.push("", `Gold to spend: ${formatCopperPlain(quote.subtotal)}`);
+        if (quote.usingOwned) lines.push(`Owned mats value (replacement cost): ${quote.ownedValue === null ? "Unpriced" : formatCopperPlain(quote.ownedValue)}`);
+        lines.push(`Estimated net profit: ${quote.profit === null ? "Unavailable" : (quote.profit < 0 ? "-" : "") + formatCopperPlain(quote.profit)}`);
+      }
       return lines.join("\n");
     }
 
