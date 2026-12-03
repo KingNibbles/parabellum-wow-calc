@@ -35,13 +35,41 @@
     .masthead h1 { margin:8px 0 10px; font:normal clamp(36px,6.3vw,82px)/.98 var(--serif); letter-spacing:-.055em; color:#fff1d3; }
     .masthead p { margin:0; color:#d6c1a6; font-size:clamp(13px,1.6vw,16px); }
     .mast-art { position:absolute; right:3%; top:50%; width:min(39%,380px); transform:translateY(-50%); z-index:-1; color:#d8ad62; opacity:.67; }
-    .tab-bar { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:22px; padding:5px; background:var(--inset); border:1px solid var(--edge); }
+    .tab-bar { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:22px; padding:5px; background:var(--inset); border:1px solid var(--edge); }
     .tab-btn { display:flex; align-items:center; justify-content:center; gap:9px; background:transparent; border:1px solid transparent; color:var(--muted); min-height:46px; padding:8px; }
     .tab-number { color:#ac8c62; font:italic 14px var(--serif); }
     .tab-btn:hover:not(:disabled),.tab-btn.active { background:#332719; color:var(--bright); border-color:#735634; }
     [id$="Section"] { --accent:var(--brass); min-width:0; }
     #materialsSection { --accent:#9cceb3; }
     #boeSection { --accent:#d4b5f1; }
+    #lookupSection { --accent:#b8d8e9; }
+    .toolbar.lookup-top { display:grid; grid-template-columns:minmax(0,1fr) auto auto; }
+    .lookup-top label { color:var(--muted); display:flex; align-items:center; gap:8px; }
+    .lookup-top input[type="number"] { width:100px; }
+    .lookup-results { display:grid; gap:8px; }
+    .lookup-item { background:var(--panel); border:1px solid var(--edge); }
+    .lookup-item[open] { border-color:#6d5c46; }
+    .lookup-item summary { display:grid; grid-template-columns:minmax(145px,1.7fr) repeat(4,minmax(80px,1fr)); gap:12px; align-items:center; padding:12px; }
+    .lookup-item summary:hover { background:#2a211a; }
+    .lookup-name strong { color:var(--ink); }
+    .lookup-metric { display:grid; gap:2px; min-width:0; font-variant-numeric:tabular-nums; }
+    .lookup-metric small { color:var(--muted); font-size:10px; letter-spacing:.06em; text-transform:uppercase; }
+    .lookup-details { padding:0 12px 12px; }
+    .lookup-details .tier-levels { padding-left:0; max-height:15rem; }
+    .lookup-details ul { margin:0; padding:0; list-style:none; }
+    .lookup-details li { border-bottom:1px solid var(--edge); padding:4px 0; }
+    .lookup-name,.lookup-metric { overflow-wrap:anywhere; }
+    .lookup-name > .item-meta { color:var(--accent); }
+    .lookup-heading .chapter { color:var(--accent); }
+    @media(max-width:720px) {
+      .tab-bar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .toolbar.lookup-top { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .lookup-top input[type="search"] { grid-column:1/-1; }
+      .lookup-top label { display:grid; gap:3px; }
+      .lookup-top input[type="number"], .lookup-top select { width:100%; }
+      .lookup-item summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+      .lookup-name { grid-column:1/-1; }
+    }
     .panel-intro,.budget-panel,.queue-panel,.table-wrap { border:1px solid var(--edge); background:var(--panel); box-shadow:0 10px 28px #0002; }
     .panel-intro,.budget-panel { border-top:2px solid var(--accent); margin-bottom:22px; }
     .panel-intro { padding:clamp(17px,3vw,32px); display:flex; gap:16px; align-items:center; background:linear-gradient(100deg,#272019,var(--panel)); }
@@ -62,7 +90,7 @@
     .results-heading { display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:0 0 12px; }
     .results-heading h2 { font-size:25px; }
     .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px; background:var(--panel); border:1px solid var(--edge); margin-bottom:12px; }
-    select, input[type="text"], input[type="number"], label.filter-box { border:1px solid #5c4d3b; border-radius:3px; background:var(--inset); color:var(--ink); padding:8px 10px; min-height:38px; min-width:0; }
+    select, input[type="text"], input[type="search"], input[type="number"], label.filter-box { border:1px solid #5c4d3b; border-radius:3px; background:var(--inset); color:var(--ink); padding:8px 10px; min-height:38px; min-width:0; }
     input[type="text"] { flex:1 1 185px; max-width:100%; }
     input::placeholder { color:#ae9f8b; }
     .skill-input,#batchQty { width:102px; }
@@ -188,6 +216,7 @@
       <button id="tabCraftsBtn" class="tab-btn active" aria-controls="craftsSection" aria-pressed="true" onclick="switchTab('crafts')"><span class="tab-number" aria-hidden="true">I</span> Crafting</button>
       <button id="tabMatsBtn" class="tab-btn" aria-controls="materialsSection" aria-pressed="false" onclick="switchTab('materials')"><span class="tab-number" aria-hidden="true">II</span> Market Flips</button>
       <button id="tabBoeBtn" class="tab-btn" aria-controls="boeSection" aria-pressed="false" onclick="switchTab('boe')"><span class="tab-number" aria-hidden="true">III</span> Disenchanting</button>
+      <button id="tabLookupBtn" class="tab-btn" aria-controls="lookupSection" aria-pressed="false" onclick="switchTab('lookup')"><span class="tab-number" aria-hidden="true">IV</span> Item Lookup</button>
     </nav>
 
     <div id="queuePanel" class="queue-panel" aria-label="Shopping queue">
@@ -388,6 +417,30 @@
         </table>
       </div>
     </section>
+    <section id="lookupSection" aria-labelledby="lookup-heading" style="display:none;">
+      <div class="panel-intro lookup-heading">
+        <span class="chapter" aria-hidden="true">IV</span>
+        <div><span class="panel-label">Auction listings</span><h2 id="lookup-heading">Item Lookup</h2>
+          <p>Search the latest snapshot, even for items that aren’t in a recipe. Buy estimates use the auction listings only.</p></div>
+      </div>
+      <div class="toolbar lookup-top">
+        <input type="search" id="lookupSearch" aria-label="Search item name or ID" placeholder="Search item name or ID…" oninput="renderLookup()" />
+        <label>Quantity <input type="number" min="1" max="999999" step="1" value="1" id="lookupQuantity" aria-label="Quantity to buy" oninput="renderLookup(false)" /></label>
+        <label>Sort by <select id="lookupSort" onchange="renderLookup()">
+          <option value="name">Name</option><option value="price">Lowest unit price</option><option value="stock">Most stock</option>
+        </select></label>
+      </div>
+      <p class="stats-bar" id="lookupStatus" aria-live="polite"></p>
+      <div id="lookupResults" class="lookup-results"></div>
+      <div class="pagination-bar">
+        <span>Snapshot estimates · Some auctions may require buying a full stack.</span>
+        <div class="page-controls">
+          <button type="button" class="btn-secondary" id="lookupPrev" onclick="changeLookupPage(-1)">Previous</button>
+          <span id="lookupPageLabel"></span>
+          <button type="button" class="btn-secondary" id="lookupNext" onclick="changeLookupPage(1)">Next</button>
+        </div>
+      </div>
+    </section>
     </main>
     <footer class="footer">Parabellum · WoW Forever market estimates based on the most recent auction snapshot.</footer>
   </div>
@@ -395,6 +448,8 @@
     let allCrafts = [];
     let allMaterials = [];
     let allBoe = [];
+    let auctionLookup = [];
+    let lookupPage = 1;
     let craftQueue = [];
     let sortKey = "profit";
     let sortAsc = false;
@@ -831,10 +886,12 @@
       allBoe = data.boe_flips || [];
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
       if (data.commodities_stale) document.getElementById("lastSyncedText").textContent += " · Commodities unavailable; last success: " + (data.commodity_time ? formatTimeAgo(data.commodity_time) : "unknown");
+      buildLookup(data.auction_lookup);
       renderTable();
       renderQueue();
       renderMaterials();
       renderBoe();
+      renderLookup();
     }
 
     function renderTable(resetPage = true) {
@@ -961,7 +1018,95 @@
     let boeSortKey = "profit";
     let boeSortAsc = false;
 
+    function buildLookup(metadata) {
+      // Older cached exports still work with the names already present in each tab.
+      const fallback = new Map([...allCrafts, ...allMaterials, ...allBoe].map(row => [String(row.item_id), row]));
+      auctionLookup = Object.entries(marketDepth || {}).flatMap(([id, tiers]) => {
+        if (!/^\d+$/.test(id) || !tiers.length) return [];
+        const [name, avg] = metadata?.[id] || [];
+        const old = fallback.get(id);
+        return [{ id, name: name || old?.name || "", avg: avg || old?.avg_7d || null, tiers,
+          lowest: tiers[0][0], stock: tiers.reduce((sum, [,qty]) => sum + qty, 0) }];
+      });
+    }
+
+    function lookupBuyQuote(tiers, wanted) {
+      let remaining = wanted, subtotal = 0;
+      const purchases = new Map();
+      for (const [price, stock] of tiers) {
+        if (!remaining) break;
+        const take = Math.min(remaining, stock);
+        remaining -= take;
+        subtotal += take * price;
+        purchases.set(price, take);
+      }
+      return { remaining, subtotal, purchases };
+    }
+
+    function changeLookupPage(delta) {
+      lookupPage += delta;
+      renderLookup(false);
+    }
+
+    function renderLookup(resetPage = true) {
+      if (resetPage) lookupPage = 1;
+      const search = document.getElementById("lookupSearch").value.toLowerCase().trim();
+      const sort = document.getElementById("lookupSort").value;
+      const value = document.getElementById("lookupQuantity").valueAsNumber;
+      const wanted = Number.isSafeInteger(value) && value > 0 && value <= 999999 ? value : null;
+      const filtered = auctionLookup.filter(row => !search || (/^\d+$/.test(search)
+        ? row.id === search : row.name.toLowerCase().includes(search)));
+      const byName = (a,b) => Number(!a.name) - Number(!b.name) || a.name.localeCompare(b.name) || Number(a.id) - Number(b.id);
+      filtered.sort(sort === "price" ? (a,b) => a.lowest - b.lowest || byName(a,b)
+        : sort === "stock" ? (a,b) => b.stock - a.stock || byName(a,b) : byName);
+      const size = 40;
+      const pages = Math.max(1, Math.ceil(filtered.length / size));
+      lookupPage = Math.max(1, Math.min(pages, lookupPage));
+      const status = document.getElementById("lookupStatus");
+      status.textContent = !marketDepth ? "Auction prices are not available in this snapshot."
+        : !filtered.length ? "No matches. Items without a catalog name can still be found by their exact item ID."
+        : `${filtered.length.toLocaleString()} items found · Page ${lookupPage} of ${pages}${wanted === null ? " · Enter a whole quantity from 1 to 999,999." : ""}`;
+      document.getElementById("lookupPageLabel").textContent = `${lookupPage} / ${pages}`;
+      document.getElementById("lookupPrev").disabled = lookupPage <= 1;
+      document.getElementById("lookupNext").disabled = lookupPage >= pages;
+      const results = document.getElementById("lookupResults");
+      const openIds = new Set([...results.querySelectorAll("details[open]")].map(row => row.dataset.itemId));
+      results.innerHTML = filtered.slice((lookupPage - 1) * size, lookupPage * size).map(row => {
+        const quote = wanted === null ? null : lookupBuyQuote(row.tiers, wanted);
+        const price = !quote ? "–" : quote.remaining
+          ? `<span class="queue-warning">${quote.remaining.toLocaleString()} short</span><small>${formatCopper(quote.subtotal)} for available stock</small>`
+          : formatCopper(quote.subtotal);
+        return `<details class="lookup-item" data-item-id="${row.id}"${openIds.has(row.id) ? " open" : ""}>
+          <summary>
+            <span class="lookup-name"><strong>${escapePriceLabel(row.name || "Unnamed item")}</strong>
+              <span class="item-meta">#${row.id} · ${row.tiers.length} price tier${row.tiers.length === 1 ? "" : "s"} ▾</span></span>
+            <span class="lookup-metric"><small>Lowest / item</small><span>${formatCopper(row.lowest)}</span></span>
+            <span class="lookup-metric"><small>7-day avg.</small><span>${row.avg === null ? "No history" : formatCopper(row.avg)}</span></span>
+            <span class="lookup-metric"><small>Available</small><span>${row.stock.toLocaleString()}</span></span>
+            <span class="lookup-metric"><small>Buy ${wanted?.toLocaleString() || "–"}</small><span>${price}</span></span>
+          </summary>
+          <div class="lookup-details"><div class="panel-label">Auction price tiers</div><ul class="tier-levels"></ul></div>
+        </details>`;
+      }).join("");
+      for (const details of results.querySelectorAll(".lookup-item")) {
+        const row = filtered.find(entry => entry.id === details.dataset.itemId);
+        const fillTiers = () => {
+          if (!details.open) return;
+          const list = details.querySelector("ul");
+          if (list.childElementCount) return;
+          const quote = wanted === null ? null : lookupBuyQuote(row.tiers, wanted);
+          list.innerHTML = row.tiers.map(([price, qty]) => `<li>${formatCopper(price)} each · ${qty.toLocaleString()} available
+            ${quote?.purchases.has(price) ? `<strong class="profit-pos"> · Buy ${quote.purchases.get(price).toLocaleString()}</strong>` : ""}</li>`).join("");
+        };
+        details.addEventListener("toggle", fillTiers);
+        fillTiers();
+      }
+    }
+
     function switchTab(tab) {
+      document.getElementById("lookupSection").style.display = tab === "lookup" ? "block" : "none";
+      document.getElementById("tabLookupBtn").classList.toggle("active", tab === "lookup");
+      document.getElementById("tabLookupBtn").setAttribute("aria-pressed", String(tab === "lookup"));
       document.getElementById("craftsSection").style.display = tab === "crafts" ? "block" : "none";
       document.getElementById("materialsSection").style.display = tab === "materials" ? "block" : "none";
       document.getElementById("boeSection").style.display = tab === "boe" ? "block" : "none";
