@@ -88,6 +88,10 @@
     .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 8px; }
     .reagent-list { list-style: none; padding: 0; margin: 0; }
     .reagent-list li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e293b; font-size: 13px; }
+    .tier-details { margin: 6px 0 2px; color: #94a3b8; }
+    .tier-details summary { cursor: pointer; color: #7dd3fc; }
+    .tier-levels { display: grid; gap: 4px; max-height: 12rem; overflow-y: auto; padding: 6px 0 0 12px; }
+    .reagent-total { white-space: nowrap; margin-left: 12px; }
     .source-tag { background: #1e293b; color: #fbbf24; padding: 2px 6px; border-radius: 4px; font-size: 11px; margin-left: 6px; }
     .custom-tip {
       position: fixed; display: none; z-index: 9999; pointer-events: none;
@@ -188,7 +192,7 @@
 
       <div class="stats-bar">
         <span id="matchCount">Loading recipes...</span>
-        <span>Hover item names for quick price stats &bull; Click any row for reagent breakdown</span>
+        <span>Hover item names for quick price stats &bull; Expand a craft for reagent prices and available quantities</span>
       </div>
 
       <div class="table-wrap">
@@ -197,10 +201,11 @@
             <tr>
               <th onclick="setSort('name')">Item &#x2195;</th>
               <th onclick="setSort('skill_level')">Profession &#x2195;</th>
-              <th onclick="setSort('craft_cost')">Craft Cost &#x2195;</th>
+              <th onclick="setSort('craft_cost')">Materials Cost &#x2195;</th>
+              <th onclick="setSort('raw_ah_price')">Lowest AH / Item &#x2195;</th>
               <th onclick="setSort('vendor_price')">Vendor Sell &#x2195;</th>
               <th onclick="setSort('de_value')">DE Value &#x2195;</th>
-              <th onclick="setSort('net_ah_price')">Safe Net AH &#x2195;</th>
+              <th onclick="setSort('ah_profit')" title="Estimated profit at the lowest current listing, after the AH cut and a deposit reserve">Est. AH Profit &#x2195;</th>
               <th onclick="setSort('profit')">Best Profit &#x2195;</th>
               <th onclick="setSort('margin_pct')">Margin % &#x2195;</th>
               <th>Action &amp; Deal</th>
@@ -419,24 +424,92 @@
     let marketDepth = null;
     let vendorOffers = {};
 
+    function unitOffers(itemId) {
+      return marketDepth?.[itemId] || [];
+    }
+
+    function quoteReagent(reagent, runs) {
+      const quantity = runs * reagent.qty;
+      let needed = quantity;
+      let cost = 0;
+      const vendor = vendorOffers[reagent.item_id] || null;
+      const tiers = unitOffers(reagent.item_id);
+      const purchases = [];
+      for (const [price, available] of tiers) {
+        if (!needed || (vendor !== null && price >= vendor)) break;
+        const take = Math.min(needed, available);
+        cost += take * price;
+        purchases.push({ name: reagent.name, quantity: take, price, source: "AH" });
+        needed -= take;
+      }
+      if (needed && vendor !== null) {
+        purchases.push({ name: reagent.name, quantity: needed, price: vendor, source: "Vendor" });
+        cost += needed * vendor;
+        needed = 0;
+      }
+      return { name: reagent.name, quantity, cost, needed, vendor, tiers, purchases };
+    }
+
+    function craftMarketQuote(c, wanted) {
+      const output = c.output_qty || 1;
+      const runs = Math.ceil(wanted / output);
+      const produced = runs * output;
+      const reagents = (c.breakdown || []).map(r => quoteReagent(r, runs));
+      const cost = !reagents.length || !marketDepth || reagents.some(r => r.needed > 0)
+        ? null : reagents.reduce((sum, r) => sum + r.cost, 0);
+      const listing = unitOffers(c.item_id)[0]?.[0] || 0;
+      const ahReturn = listing ? (Math.floor(listing * 95 / 100) - (c.deposit_fee || 0)) * produced : null;
+      const vendorReturn = (c.vendor_price || 0) * produced;
+      const deReturn = (c.de_value || 0) * produced;
+      const bestReturn = Math.max(ahReturn ?? -Infinity, vendorReturn, deReturn);
+      const profit = cost === null ? null : bestReturn - cost;
+      const action = profit === null ? "Unpriced" : profit <= 0 ? "Loss"
+        : deReturn > vendorReturn && deReturn >= (ahReturn ?? -Infinity) ? "Disenchant"
+        : vendorReturn >= (ahReturn ?? -Infinity) ? "Vendor" : "List on AH";
+      return {
+        runs, produced, reagents, cost, listing: listing || null, vendorReturn, deReturn,
+        ahProfit: cost === null || ahReturn === null ? null : ahReturn - cost,
+        profit, margin: cost > 0 ? Math.round(profit * 1000 / cost) / 10 : null, action
+      };
+    }
+
+    function showPrice(value) {
+      return value === null ? '–' : formatCopper(value);
+    }
+
+    function showProfit(value) {
+      return value === null ? '–' : `<span class="${value > 0 ? 'profit-pos' : value < 0 ? 'profit-neg' : ''}">${value > 0 ? '+' : ''}${formatCopper(value)}</span>`;
+    }
+
+    function escapePriceLabel(value) {
+      return String(value).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
+    }
+
+    function renderReagentPrices(r) {
+      const offers = r.tiers.map(([price, quantity]) =>
+        `<span>${formatCopper(price)} each · ${quantity.toLocaleString()} available</span>`
+      ).join("");
+      const planned = r.purchases.map(b =>
+        `${b.quantity.toLocaleString()} × ${formatCopper(b.price)} (${b.source})`
+      ).join(" + ");
+      const status = !marketDepth ? "Price tiers unavailable"
+        : r.needed ? `${r.needed.toLocaleString()} short` : formatCopper(r.cost);
+      return `<li><div><strong>${r.quantity.toLocaleString()} × ${escapePriceLabel(r.name)}</strong>
+        <details class="tier-details"><summary>Auction price tiers${r.tiers.length ? ` (${r.tiers.length})` : ""}</summary>
+          <div class="tier-levels">${offers || "<span>No auction listings in this snapshot</span>"}</div>
+          ${r.vendor !== null ? `<div>Vendor: ${formatCopper(r.vendor)} each</div>` : ""}
+          ${planned ? `<div>Buy plan: ${planned}</div>` : ""}
+        </details></div><span class="reagent-total">${status}</span></li>`;
+    }
+
     function purchasePlan(c, runs) {
       let cost = 0;
       const purchases = [];
       for (const reagent of c.breakdown) {
-        let needed = runs * reagent.qty;
-        const vendor = vendorOffers[reagent.item_id] || Infinity;
-        for (const [price, available] of marketDepth[reagent.item_id] || []) {
-          if (!needed || price >= vendor) break;
-          const take = Math.min(needed, available);
-          cost += take * price;
-          purchases.push({ name: reagent.name, quantity: take, price, source: "AH" });
-          needed -= take;
-        }
-        if (needed > 0) {
-          if (!Number.isFinite(vendor)) return null;
-          purchases.push({ name: reagent.name, quantity: needed, price: vendor, source: "Vendor" });
-          cost += needed * vendor;
-        }
+        const line = quoteReagent(reagent, runs);
+        if (line.needed) return null;
+        cost += line.cost;
+        purchases.push(...line.purchases);
       }
       return { cost, purchases };
     }
@@ -649,13 +722,17 @@
         .filter(c => !search || c.name.toLowerCase().includes(search))
         .filter(c => prof === "ALL" || c.profession === prof)
         .filter(c => isNaN(maxSkillVal) || (c.skill_level || 1) <= maxSkillVal)
-        .filter(c => actionFilter === "ALL" || c.best_action === actionFilter)
-        .filter(c => !profitOnly || c.profit > 0)
-        .filter(c => !hideRisky || c.risk_flag === "Safe");
+        .map(c => ({ c, quote: craftMarketQuote(c, batch) }))
+        .filter(({ quote }) => actionFilter === "ALL" || quote.action === actionFilter)
+        .filter(({ quote }) => !profitOnly || quote.profit > 0)
+        .filter(({ c, quote }) => !hideRisky || quote.action !== "List on AH" || c.risk_flag === "Safe");
 
+      const quoteSortKey = { craft_cost: "cost", raw_ah_price: "listing", ah_profit: "ahProfit", profit: "profit", margin_pct: "margin" }[sortKey];
       filtered.sort((a, b) => {
-        const valA = a[sortKey];
-        const valB = b[sortKey];
+        const valA = quoteSortKey ? a.quote[quoteSortKey] : a.c[sortKey];
+        const valB = quoteSortKey ? b.quote[quoteSortKey] : b.c[sortKey];
+        if (valA == null) return valB == null ? 0 : 1;
+        if (valB == null) return -1;
         if (typeof valA === "string") {
           return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
         }
@@ -679,22 +756,15 @@
       const tbody = document.getElementById("craftRows");
       tbody.innerHTML = "";
 
-      pageItems.forEach((c, idx) => {
-        const badgeClass = c.best_action === "Vendor" ? "badge-Vendor"
-                         : c.best_action === "Disenchant" ? "badge-Disenchant"
-                         : c.best_action === "List on AH" ? "badge-List"
+      pageItems.forEach(({ c, quote }, idx) => {
+        const badgeClass = quote.action === "Vendor" ? "badge-Vendor"
+                         : quote.action === "Disenchant" ? "badge-Disenchant"
+                         : quote.action === "List on AH" ? "badge-List"
                          : "badge-Loss";
-
-        const quote = batchQuote(c, batch);
-        const craftCost = quote.cost;
-        const vendorPrice = c.vendor_price * quote.produced;
-        const deValue = (c.de_value || 0) * quote.produced;
-        const netAhPrice = c.net_ah_price * quote.produced;
-        const profit = quote.profit;
-        const marginPct = c.margin_pct !== undefined ? c.margin_pct : 0;
+        const marginPct = quote.margin;
 
         let supplyHtml = "";
-        if (c.best_action === "List on AH") {
+        if (quote.action === "List on AH") {
           if (c.risk_flag && c.risk_flag !== "Safe") {
             supplyHtml = `<span class="risk-badge risk-warn">${c.risk_flag}</span>`;
           } else {
@@ -705,17 +775,18 @@
 
         const row = document.createElement("tr");
         row.className = "main-row";
-        row.onclick = () => document.getElementById(`detail-${idx}`).classList.toggle("open");
+
         row.innerHTML = `
-          <td>${whLink(c.item_id, c.name)}${batch > 1 ? ` <span style="color:#fbbf24;font-size:12px;">(${batch}x)</span>` : ""}</td>
+          <td>${whLink(c.item_id, c.name)}${batch > 1 ? ` <span style="color:#fbbf24;font-size:12px;">(${batch}x)</span>` : ""}<br><button type="button" class="btn-queue craft-detail-toggle" aria-expanded="false" aria-controls="detail-${idx}">Price breakdown</button></td>
           <td style="color:#94a3b8">${c.profession} <span style="color:#fbbf24;font-weight:600">(${c.skill_level || 1})</span></td>
-          <td>${formatCopper(craftCost)}</td>
-          <td>${formatCopper(vendorPrice)}</td>
-          <td>${deValue > 0 ? formatCopper(deValue) : '-'}</td>
-          <td>${formatCopper(netAhPrice)}</td>
-          <td class="${profit > 0 ? 'profit-pos' : 'profit-neg'}">${profit > 0 ? '+' : ''}${formatCopper(profit)}</td>
-          <td class="${marginPct > 0 ? 'profit-pos' : 'profit-neg'}">${marginPct > 0 ? '+' : ''}${marginPct}%</td>
-          <td><span class="badge ${badgeClass}">${c.best_action}</span>${supplyHtml}</td>
+          <td>${quote.cost === null ? (marketDepth ? 'Not enough stock' : 'Price data unavailable') : formatCopper(quote.cost)}</td>
+          <td>${showPrice(quote.listing)}</td>
+          <td>${formatCopper(quote.vendorReturn)}</td>
+          <td>${quote.deReturn > 0 ? formatCopper(quote.deReturn) : '–'}</td>
+          <td>${showProfit(quote.ahProfit)}</td>
+          <td>${showProfit(quote.profit)}</td>
+          <td>${marginPct === null ? '–' : `${marginPct > 0 ? '+' : ''}${marginPct}%`}</td>
+          <td><span class="badge ${badgeClass}">${quote.action}</span>${supplyHtml}</td>
           <td><button class="btn-queue" onclick="addToQueue(event, ${c.item_id})">+ Queue</button></td>
         `;
         tbody.appendChild(row);
@@ -723,31 +794,28 @@
         const detailRow = document.createElement("tr");
         detailRow.id = `detail-${idx}`;
         detailRow.className = "detail-row";
-        const reagentsHtml = c.breakdown.map(b =>
-          `<li>
-            <span>${b.qty * quote.runs}x ${b.name} <span class="source-tag">${b.source}</span></span>
-            <span>${formatCopper(b.total_cost * quote.runs)}</span>
-          </li>`
-        ).join("");
-
-        detailRow.innerHTML = `
-          <td colspan="10">
-            <div class="detail-grid">
-              <div>
-                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">${quote.runs} crafts · ${quote.produced} items · ${quote.produced - batch} surplus</div>
-                <ul class="reagent-list">${reagentsHtml}</ul>
-              </div>
-              <div>
-                <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">AH MARKET &amp; 7-DAY HISTORY</div>
-                <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">
-                  Unit AH Min Buyout: <strong>${formatCopper(c.raw_ah_price || 0)}</strong> &bull;
-                  7d Avg: <strong>${c.avg_7d > 0 ? formatCopper(c.avg_7d) : 'Building history...'}</strong> &bull;
-                  Est. 24h Deposit: <strong>${formatCopper((c.deposit_fee || 0) * quote.produced)}</strong>
+        const toggle = row.querySelector(".craft-detail-toggle");
+        function togglePrices() {
+          if (!detailRow.firstChild) {
+            detailRow.innerHTML = `
+              <td colspan="11">
+                <div class="detail-grid">
+                  <div>
+                    <div style="font-size:12px;color:#94a3b8;font-weight:700;margin-bottom:8px;">${quote.runs} crafts · ${quote.produced} items · ${quote.produced - batch} surplus</div>
+                    <ul class="reagent-list">${quote.reagents.map(renderReagentPrices).join("")}</ul>
+                  </div>
+                  <div style="font-size:12px;color:#cbd5e1;">
+                    Lowest AH listing per item: <strong>${showPrice(quote.listing)}</strong><br>
+                    7-day average: <strong>${c.avg_7d > 0 ? formatCopper(c.avg_7d) : 'Building history…'}</strong>
+                    <p>The AH estimate assumes all crafted items sell at the lowest listed price, minus the 5% cut and an estimated deposit reserve. A listing is not a guaranteed sale.</p>
+                  </div>
                 </div>
-              </div>
-            </div>
-          </td>
-        `;
+              </td>`;
+          }
+          const open = detailRow.classList.toggle("open");
+          toggle.setAttribute("aria-expanded", String(open));
+        }
+        row.onclick = togglePrices;
         tbody.appendChild(detailRow);
       });
     }
