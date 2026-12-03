@@ -86,6 +86,10 @@
     .queue-box h3 { margin:0 0 8px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
     .queue-list,.reagent-list { list-style:none; padding:0; margin:0; }
     .queue-list { max-height:240px; overflow:auto; }
+    .queue-material .buy-lines { display:grid; gap:2px; margin-top:4px; }
+    .queue-material > span:last-child { white-space:nowrap; }
+    .queue-warning { color:var(--bright); }
+    #queueCopyStatus:empty { display:none; }
     .queue-list li,.reagent-list li { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--edge); }
     .queue-totals { margin-top:12px; padding-top:10px; border-top:1px solid var(--edge); }
     .stats-bar { margin:8px 0; color:var(--muted); font-size:12px; }
@@ -204,7 +208,8 @@
           <ul id="shoppingMaterialsList" class="queue-list"></ul>
         </div>
       </div>
-      <div id="queueTotals" class="queue-totals"></div>
+      <div id="queueTotals" class="queue-totals" aria-live="polite"></div>
+      <div id="queueCopyStatus" class="item-meta" role="status"></div>
     </div>
 
     <!-- TAB 1: CRAFTING CALCULATOR -->
@@ -510,13 +515,17 @@
       document.getElementById("toggleQueueBtn").setAttribute("aria-expanded", String(open));
     }
 
-    function batchQuote(c, wanted) {
-      const yieldPerCraft = c.output_qty || 1;
-      const runs = Math.ceil(wanted / yieldPerCraft);
-      const produced = runs * yieldPerCraft;
-      const cost = runs * c.breakdown.reduce((sum, reagent) => sum + reagent.total_cost, 0);
-      const proceeds = Math.max(c.net_ah_price, c.vendor_price, c.de_value || 0) * produced;
-      return { runs, produced, cost, profit: proceeds - cost };
+    function craftQuantity(c, wanted) {
+      const output = c.output_qty || 1;
+      const runs = Math.ceil(wanted / output);
+      return { runs, produced: runs * output };
+    }
+
+    function craftReturns(c, produced, listing) {
+      const ahReturn = listing ? (Math.floor(listing * 95 / 100) - (c.deposit_fee || 0)) * produced : null;
+      const vendorReturn = (c.vendor_price || 0) * produced;
+      const deReturn = (c.de_value || 0) * produced;
+      return { ahReturn, vendorReturn, deReturn, bestReturn: Math.max(ahReturn ?? -Infinity, vendorReturn, deReturn) };
     }
 
     let marketDepth = null;
@@ -549,17 +558,12 @@
     }
 
     function craftMarketQuote(c, wanted) {
-      const output = c.output_qty || 1;
-      const runs = Math.ceil(wanted / output);
-      const produced = runs * output;
+      const { runs, produced } = craftQuantity(c, wanted);
       const reagents = (c.breakdown || []).map(r => quoteReagent(r, runs));
       const cost = !reagents.length || !marketDepth || reagents.some(r => r.needed > 0)
         ? null : reagents.reduce((sum, r) => sum + r.cost, 0);
       const listing = unitOffers(c.item_id)[0]?.[0] || 0;
-      const ahReturn = listing ? (Math.floor(listing * 95 / 100) - (c.deposit_fee || 0)) * produced : null;
-      const vendorReturn = (c.vendor_price || 0) * produced;
-      const deReturn = (c.de_value || 0) * produced;
-      const bestReturn = Math.max(ahReturn ?? -Infinity, vendorReturn, deReturn);
+      const { ahReturn, vendorReturn, deReturn, bestReturn } = craftReturns(c, produced, listing);
       const profit = cost === null ? null : bestReturn - cost;
       const action = profit === null ? "Unpriced" : profit <= 0 ? "Loss"
         : deReturn > vendorReturn && deReturn >= (ahReturn ?? -Infinity) ? "Disenchant"
@@ -701,6 +705,36 @@
       renderQueue();
     }
 
+    function queueMarketQuote(queue = craftQueue) {
+      const items = [];
+      const demand = new Map();
+      let proceeds = 0;
+      let unpricedRecipe = false;
+      for (const q of queue) {
+        const craft = allCrafts.find(c => c.item_id === q.item_id);
+        if (!craft) continue;
+        const { runs, produced } = craftQuantity(craft, q.qty);
+        const listing = unitOffers(craft.item_id)[0]?.[0] || 0;
+        proceeds += craftReturns(craft, produced, listing).bestReturn;
+        items.push({ itemId: craft.item_id, name: craft.name, wanted: q.qty, runs, produced });
+        if (!craft.breakdown?.length) unpricedRecipe = true;
+        for (const input of craft.breakdown || []) {
+          const quantity = input.qty * runs;
+          const existing = demand.get(input.item_id);
+          if (existing) existing.qty += quantity;
+          else demand.set(input.item_id, { item_id: input.item_id, name: input.name, qty: quantity });
+        }
+      }
+      const hasSnapshot = marketDepth !== null;
+      const materials = [...demand.values()].map(input => hasSnapshot
+        ? quoteReagent(input, 1)
+        : { name: input.name, quantity: input.qty, cost: 0, needed: null, purchases: [] });
+      materials.sort((a,b) => b.cost - a.cost || a.name.localeCompare(b.name));
+      const subtotal = materials.reduce((sum, material) => sum + material.cost, 0);
+      const complete = items.length > 0 && hasSnapshot && !unpricedRecipe && !materials.some(m => m.needed > 0);
+      return { items, materials, subtotal, hasSnapshot, unpricedRecipe, complete, profit: complete ? proceeds - subtotal : null };
+    }
+
     function renderQueue() {
       const toggleBtn = document.getElementById("toggleQueueBtn");
       const totalQueuedUnits = craftQueue.reduce((sum, q) => sum + q.qty, 0);
@@ -709,87 +743,72 @@
       const craftsList = document.getElementById("queuedCraftsList");
       const matsList = document.getElementById("shoppingMaterialsList");
       const totalsEl = document.getElementById("queueTotals");
+      document.getElementById("queueCopyStatus").textContent = "";
 
-      if (craftQueue.length === 0) {
-        craftsList.innerHTML = `<li style="color:#94a3b8;">No crafts queued yet. Click "+ Queue" on any row below.</li>`;
-        matsList.innerHTML = `<li style="color:#94a3b8;">Raw materials will appear here automatically.</li>`;
+      const quote = queueMarketQuote();
+      if (!quote.items.length) {
+        craftsList.innerHTML = '<li class="item-meta">No crafts queued yet. Click “+ Queue” on a recipe.</li>';
+        matsList.innerHTML = '<li class="item-meta">Materials will appear here automatically.</li>';
         totalsEl.innerHTML = "";
         return;
       }
 
-      let grandCost = 0;
-      let grandProfit = 0;
-      const combinedMats = {};
+      craftsList.innerHTML = quote.items.map(item => `
+        <li>
+          <span><strong>${escapePriceLabel(item.name)}</strong><span class="item-meta">${item.wanted} wanted · ${item.runs} crafts → ${item.produced} items</span></span>
+          <button type="button" class="btn-danger" onclick="removeFromQueue(${item.itemId})">Remove</button>
+        </li>`).join("");
 
-      craftsList.innerHTML = craftQueue.map(q => {
-        const c = allCrafts.find(item => item.item_id === q.item_id);
-        if (!c) return "";
-        const quote = batchQuote(c, q.qty);
-        const lineCost = quote.cost;
-        const lineProfit = quote.profit;
-        grandCost += lineCost;
-        grandProfit += lineProfit;
+      matsList.innerHTML = quote.materials.map(m => `
+        <li class="queue-material">
+          <div><strong>${m.quantity.toLocaleString()} × ${escapePriceLabel(m.name)}</strong>
+            <div class="item-meta buy-lines">
+              ${m.purchases.map(p => `<span>${p.quantity.toLocaleString()} at ${formatCopper(p.price)} each · ${p.source}</span>`).join("")}
+              ${m.needed > 0 ? `<strong class="queue-warning">${m.needed.toLocaleString()} short in this snapshot</strong>` : ""}
+            </div>
+          </div>
+          <span>${!quote.hasSnapshot ? '–' : m.needed > 0 ? `${formatCopper(m.cost)} priced` : formatCopper(m.cost)}</span>
+        </li>`).join("");
 
-        c.breakdown.forEach(b => {
-          const key = `${b.name}|${b.source}`;
-          if (!combinedMats[key]) {
-            combinedMats[key] = { name: b.name, source: b.source, qty: 0, total_cost: 0 };
-          }
-          combinedMats[key].qty += b.qty * quote.runs;
-          combinedMats[key].total_cost += b.total_cost * quote.runs;
-        });
-
-        return `<li>
-          <span><strong>${q.qty} wanted · ${quote.runs} crafts → ${quote.produced}x ${c.name}</strong> <span style="color:#94a3b8;font-size:12px;">(${c.best_action})</span></span>
-          <span>
-            <span class="${lineProfit >= 0 ? 'profit-pos' : 'profit-neg'}" style="margin-right:10px;">${lineProfit >= 0 ? '+' : ''}${formatCopper(lineProfit)}</span>
-            <button class="btn-danger" onclick="removeFromQueue(${c.item_id})">X</button>
-          </span>
-        </li>`;
-      }).join("");
-
-      const matEntries = Object.values(combinedMats).sort((a, b) => b.total_cost - a.total_cost);
-      matsList.innerHTML = matEntries.map(m =>
-        `<li>
-          <span><strong>${m.qty}x ${m.name}</strong> <span class="source-tag">${m.source}</span></span>
-          <span>${formatCopper(m.total_cost)}</span>
-        </li>`
-      ).join("");
-
-      totalsEl.innerHTML = `
-        <div>Total Material Cost: <strong>${formatCopper(grandCost)}</strong></div>
-        <div>Expected Net Profit: <span class="${grandProfit >= 0 ? 'profit-pos' : 'profit-neg'}">${grandProfit >= 0 ? '+' : ''}${formatCopper(grandProfit)}</span></div>
-      `;
+      if (!quote.hasSnapshot) {
+        totalsEl.innerHTML = '<strong class="queue-warning">Auction price tiers are unavailable. No total or profit estimate yet.</strong>';
+      } else if (!quote.complete) {
+        totalsEl.innerHTML = `<div>Priced materials only: <strong>${formatCopper(quote.subtotal)}</strong></div>
+          <strong class="queue-warning">${quote.unpricedRecipe ? "Some recipe requirements are unknown." : "Not enough stock for the full queue."} No profit estimate.</strong>`;
+      } else {
+        totalsEl.innerHTML = `<div>Total material cost: <strong>${formatCopper(quote.subtotal)}</strong></div>
+          <div>Estimated net profit: ${showProfit(quote.profit)}</div>`;
+      }
     }
 
-    function copyShoppingList() {
-      if (craftQueue.length === 0) return;
-      const combinedMats = {};
-      let lines = ["<Parabellum> WoW Forever Shopping List:", ""];
-
-      craftQueue.forEach(q => {
-        const c = allCrafts.find(item => item.item_id === q.item_id);
-        if (!c) return;
-        const quote = batchQuote(c, q.qty);
-        lines.push(`Craft: ${quote.runs} crafts → ${quote.produced}x ${c.name} (${c.best_action})`);
-        c.breakdown.forEach(b => {
-          const key = `${b.name}|${b.source}`;
-          if (!combinedMats[key]) {
-            combinedMats[key] = { name: b.name, source: b.source, qty: 0, total_cost: 0 };
-          }
-          combinedMats[key].qty += b.qty * quote.runs;
-          combinedMats[key].total_cost += b.total_cost * quote.runs;
-        });
-      });
-
-      lines.push("", "Materials Needed:");
-      Object.values(combinedMats).forEach(m => {
-        lines.push(`- ${m.qty}x ${m.name} [${m.source}] (${formatCopperPlain(m.total_cost)})`);
-      });
-
-      navigator.clipboard.writeText(lines.join("\n"));
-      alert("Copied <Parabellum> shopping list to clipboard!");
+    function queueShoppingText(quote) {
+      const lines = ["<Parabellum> WoW Forever Shopping List", ""];
+      for (const item of quote.items) lines.push(`${item.name}: ${item.runs} crafts → ${item.produced} items`);
+      lines.push("", "Combined materials:");
+      for (const m of quote.materials) {
+        lines.push(`- ${m.quantity} × ${m.name}`);
+        for (const p of m.purchases) lines.push(`  ${p.quantity} × ${formatCopperPlain(p.price)} each [${p.source}]`);
+        if (m.needed > 0) lines.push(`  ${m.needed} short in this snapshot`);
+      }
+      if (!quote.hasSnapshot) lines.push("", "Auction price tiers unavailable. No total or profit estimate.");
+      else if (!quote.complete) lines.push("", `Priced materials only: ${formatCopperPlain(quote.subtotal)}. Incomplete quote; no profit estimate.`);
+      else lines.push("", `Total material cost: ${formatCopperPlain(quote.subtotal)}`,
+        `Estimated net profit: ${quote.profit < 0 ? "-" : ""}${formatCopperPlain(quote.profit)}`);
+      return lines.join("\n");
     }
+
+    async function copyShoppingList() {
+      const quote = queueMarketQuote();
+      const status = document.getElementById("queueCopyStatus");
+      if (!quote.items.length) { status.textContent = "Add a craft to the queue first."; return; }
+      try {
+        await navigator.clipboard.writeText(queueShoppingText(quote));
+        status.textContent = "Copied shopping list to clipboard.";
+      } catch {
+        status.textContent = "Could not copy the shopping list. Check browser clipboard permissions.";
+      }
+    }
+
     async function loadCrafts() {
       const res = await fetch(`crafts.json?t=${Date.now()}`);
       const data = await res.json();
