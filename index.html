@@ -197,6 +197,10 @@
     .tip-title { display:block; color:var(--bright); margin-bottom:5px; }
     .empty-row { text-align:center; color:var(--muted); padding:20px; }
     .auction-feature { margin:12px 0; padding:14px; border:1px solid var(--edge); background:var(--inset); }
+    .cross-market > summary { cursor:pointer; color:var(--bright); }
+    .cross-market > summary .item-meta { display:inline; margin-left:6px; }
+    .cross-market #crossQuantity { width:90px; }
+    .cross-market #crossMore { margin-top:8px; }
     .auction-feature h3 { margin:0 0 4px; color:var(--bright); }
     .auction-feature p { margin:6px 0; }
     .auction-feature-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:10px; margin-top:10px; }
@@ -401,6 +405,25 @@
         <div><span class="panel-label">Trading desk</span><h2 id="materials-heading">Market Flips</h2>
           <p>Compare raw material listings with recent prices and look for vendor flips or gaps in the market.</p></div>
       </div>
+      <details class="auction-feature cross-market" open>
+        <summary><strong>Cross-Faction Flips</strong> <span class="item-meta">US Normal · Alliance character</span></summary>
+        <p class="item-meta">Compare Alliance, Blackwater, and Horde crafting commodities. Horde is shown for reference, not ranked as a flip.</p>
+        <div class="toolbar">
+          <input type="search" id="crossSearch" aria-label="Find a crafting commodity" placeholder="Find a commodity or item ID…" />
+          <label class="inline-label">Route <select id="crossRoute"><option value="both">Both Alliance routes</option><option value="out">Alliance → Blackwater</option><option value="in">Blackwater → Alliance</option></select></label>
+          <label class="inline-label">Units to quote <input type="number" id="crossQuantity" min="1" max="9999" step="1" value="20" /></label>
+          <label class="filter-box"><input type="checkbox" id="crossProfitOnly" checked /> Profitable estimates only</label>
+        </div>
+        <p class="item-meta" id="crossStatus" role="status">Loading market snapshots…</p>
+        <div class="table-wrap">
+          <table aria-label="Cross-faction commodity price comparison">
+            <thead><tr><th scope="col">Material</th><th scope="col">Alliance</th><th scope="col">Blackwater</th><th scope="col">Horde · reference</th><th scope="col">Estimated flip</th></tr></thead>
+            <tbody id="crossRows"></tbody>
+          </table>
+        </div>
+        <button type="button" id="crossMore" class="btn-secondary" hidden>Show more</button>
+        <p class="item-meta">Quotes use stock at the lowest buy price and assume the quantity sells at the other house’s lowest listing, minus its cut (Alliance 5%, Blackwater 15%). Deposits and relisting costs aren’t included. Listings don’t prove demand.</p>
+      </details>
       <section class="auction-feature" aria-labelledby="dailyMoversHeading">
         <h3 id="dailyMoversHeading">Daily material movers</h3>
         <p id="dailyMoversNote" class="item-meta">Loading snapshot history…</p>
@@ -1008,6 +1031,8 @@
       buildLookup(data.auction_lookup);
       renderWatchlist();
       renderDailyMovers(data.daily_material_movers);
+      crossData = data.cross_market || null;
+      renderCrossMarket();
       renderTable();
       renderQueue();
       renderMaterials();
@@ -1146,6 +1171,78 @@
     let matSortAsc = false;
     let boeSortKey = "profit";
     let boeSortAsc = false;
+
+
+    let crossData = null;
+    let crossLimit = 25;
+    const CROSS_PAGE = 25;
+    const CROSS_FRESH_SECONDS = 2 * 60 * 60;
+
+    function crossQuote(buy, sell, wanted, fee, direction) {
+      if (!buy || !sell || !wanted) return null;
+      const units = Math.min(wanted, buy[1]);
+      const unitNet = Math.floor(sell[0] * (100 - fee) / 100) - buy[0];
+      return {direction, units, cost: buy[0] * units, profit: unitNet * units};
+    }
+
+    function renderCrossMarket(reset = true) {
+      if (reset) crossLimit = CROSS_PAGE;
+      const search = document.getElementById("crossSearch").value.toLowerCase().trim();
+      const direction = document.getElementById("crossRoute").value;
+      const profitOnly = document.getElementById("crossProfitOnly").checked;
+      const input = document.getElementById("crossQuantity").valueAsNumber;
+      const wanted = Number.isSafeInteger(input) && input >= 1 && input <= 9999 ? input : null;
+      const now = Date.now() / 1000;
+      const houses = [["alliance", "Alliance"], ["blackwater", "Blackwater"], ["horde", "Horde"]];
+      const states = houses.map(([key]) => {
+        const stamp = crossData?.markets?.[key];
+        return !stamp ? "unavailable" : now - stamp > CROSS_FRESH_SECONDS ? "outdated" : "current";
+      });
+      let matches = (crossData?.items || []).filter(([id, name]) => !search ||
+        (/^\d+$/.test(search) ? String(id) === search : name.toLowerCase().includes(search))).map(([id, name, ...prices]) => {
+        const quotes = prices.map((price, i) => states[i] === "current" ? price : null);
+        const [alliance, blackwater] = quotes;
+        const candidates = [
+          direction !== "in" ? crossQuote(alliance, blackwater, wanted, 15, "Alliance → Blackwater") : null,
+          direction !== "out" ? crossQuote(blackwater, alliance, wanted, 5, "Blackwater → Alliance") : null
+        ];
+        const best = candidates.filter(Boolean).sort((a,b) => b.profit - a.profit)[0] || null;
+        return {id, name, quotes, best};
+      }).filter(row => (profitOnly && wanted !== null) ? row.best?.profit > 0 : row.quotes.some(Boolean));
+      matches.sort((a,b) => (b.best?.profit ?? -Infinity) - (a.best?.profit ?? -Infinity) ||
+        a.name.localeCompare(b.name) || a.id - b.id);
+      const stampLabel = ts => new Date(ts * 1000).toLocaleString(undefined,
+        {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+      const freshness = houses.map(([key, label], i) =>
+        label + ": " + (states[i] === "current" ? stampLabel(crossData.markets[key]) : states[i]));
+      document.getElementById("crossStatus").textContent = freshness.join(" · ") + " (fetch time, local) · " +
+        (wanted === null ? "Enter a whole quantity from 1 to 9,999." : matches.length.toLocaleString() + " matches");
+      const summary = (quote, state) => state !== "current" ? (state === "outdated" ? "Outdated" : "Unavailable")
+        : !quote ? "Not listed" : `${formatCopper(quote[0])}<small class="item-meta">${quote[1].toLocaleString()} at this price</small>`;
+      const empty = states[0] !== "current" || states[1] !== "current"
+        ? "Flips need current Alliance and Blackwater prices. Uncheck the profit filter to compare available prices."
+        : "No materials match these filters.";
+      document.getElementById("crossRows").innerHTML = matches.slice(0, crossLimit).map(row => {
+        const estimate = !row.best ? "No estimate" : `<strong>${row.best.direction}</strong>
+          <span class="item-meta">${row.best.units.toLocaleString()} units · Spend ${formatCopper(row.best.cost)}</span>
+          <span class="item-meta">Net profit: ${showProfit(row.best.profit)}</span>`;
+        return `<tr><td data-label="Material"><strong>${escapePriceLabel(row.name)}</strong><span class="item-meta">#${row.id}</span></td>
+          ${row.quotes.map((q, i) => `<td data-label="${houses[i][1]}">${summary(q, states[i])}</td>`).join("")}
+          <td data-label="Estimated flip">${estimate}</td></tr>`;
+      }).join("") || `<tr><td class="empty-row" colspan="5">${empty}</td></tr>`;
+      document.getElementById("crossMore").hidden = matches.length <= crossLimit;
+    }
+
+    function wireCrossMarket() {
+      for (const [id,event] of [["crossSearch","input"],["crossQuantity","input"],
+        ["crossRoute","change"],["crossProfitOnly","change"]]) {
+        document.getElementById(id).addEventListener(event, () => renderCrossMarket());
+      }
+      document.getElementById("crossMore").addEventListener("click", () => {
+        crossLimit += CROSS_PAGE;
+        renderCrossMarket(false);
+      });
+    }
 
     let auctionHistorySnapshot = 0;
 
@@ -1446,6 +1543,7 @@
       document.getElementById("tabLookupBtn").setAttribute("aria-pressed", String(tab === "lookup"));
       document.getElementById("craftsSection").style.display = tab === "crafts" ? "block" : "none";
       document.getElementById("materialsSection").style.display = tab === "materials" ? "block" : "none";
+      if (tab === "materials") renderCrossMarket(false);
       document.getElementById("boeSection").style.display = tab === "boe" ? "block" : "none";
       document.getElementById("tabCraftsBtn").classList.toggle("active", tab === "crafts");
       document.getElementById("tabCraftsBtn").setAttribute("aria-pressed", String(tab === "crafts"));
@@ -1563,6 +1661,7 @@
       `).join("");
     }
 
+    wireCrossMarket();
     wireAuctionFeatures();
     loadCrafts();
   </script>
