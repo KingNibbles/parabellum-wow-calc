@@ -1,7 +1,8 @@
 import json
 import time
 from pathlib import Path
-from app import sync_blizzard, list_crafts, get_db
+from app import sync_blizzard_prices, list_crafts, get_db
+from cross_market import build_comparison
 
 HISTORY_SECONDS = 7 * 86400
 HISTORY_SHARDS = 32
@@ -268,7 +269,7 @@ def build_auction_lookup(depth, items, avg_map, names):
 
 def main():
     print("Syncing live Blizzard Auction House data...")
-    sync_res = sync_blizzard()
+    sync_res = sync_blizzard_prices(include_cross_market=True)
     if sync_res.get("status") != "ok":
         raise RuntimeError(sync_res.get("message", "Auction sync failed"))
     print(f"Synced {sync_res.get('updated_items', 0)} items.")
@@ -298,6 +299,16 @@ def main():
     daily_material_movers = get_daily_material_movers(conn, payload['crafts'], auction_lookup, now_ts)
     vendors = {i: item["vendor_buy_price"] for i, item in payload["items"].items()
                if (item.get("vendor_buy_price") or 0) > 0}
+    alliance = {"fetched": None, "prices": {}}
+    if sync.get("commodities_stale") != "1" and sync.get("commodities"):
+        alliance["fetched"] = int(sync["commodities"])
+        for item, price, qty in conn.execute("""
+            SELECT item_id, price, qty FROM auction_depth
+            WHERE feed = 'commodities' ORDER BY item_id, price
+        """):
+            alliance["prices"].setdefault(item, [price, qty])
+    cross_market = build_comparison(payload["crafts"], payload["items"], alliance,
+                                    sync_res.get("other_markets", {}))
     conn.close()
 
     light_payload = {
@@ -310,6 +321,7 @@ def main():
         "commodities_stale": sync.get("commodities_stale") == "1",
         "commodity_time": int(sync.get("commodities", 0)),
         "materials": materials,
+        "cross_market": cross_market,
         "daily_material_movers": daily_material_movers,
         "boe_flips": boe_flips,
         "last_synced": now_ts,

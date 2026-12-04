@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from recipe_skills import recipe_skill
+from cross_market import fetch_other_markets
 
 app = FastAPI()
 DB_PATH = "wow_forever.db"
@@ -400,6 +401,10 @@ def list_forever_houses():
 
 @app.post("/api/sync-blizzard")
 def sync_blizzard():
+    return sync_blizzard_prices()
+
+
+def sync_blizzard_prices(include_cross_market=False):
     if not BLIZZARD_CLIENT_ID or not BLIZZARD_CLIENT_SECRET:
         return {"status": "error", "message": "Set BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET in app.py first."}
 
@@ -472,4 +477,20 @@ def sync_blizzard():
                          ("1" if commodities is None else "0",))
     finally:
         conn.close()
-    return {"status": "ok", "updated_items": len(by_item), "last_synced": now_ts}
+    result = {"status": "ok", "updated_items": len(by_item), "last_synced": now_ts}
+    # Extra markets are for the static export only. They never overwrite Alliance data.
+    if include_cross_market:
+        def read_commodities(house_id):
+            url = "https://" + api_host + f"/data/wow/ruleset/{RULESET_ID}/auctions/{house_id}/commodities"
+            try:
+                response = requests.get(url, params=params, headers=headers, timeout=20)
+                response.raise_for_status()
+                return response.json()["auctions"]
+            except requests.RequestException as exc:
+                raise ValueError("Commodity snapshot unavailable") from exc
+
+        result["other_markets"] = fetch_other_markets(read_commodities)
+        for house, snapshot in result["other_markets"].items():
+            print(f"Cross-market {house}: {len(snapshot['prices'])} commodities"
+                  if snapshot["fetched"] is not None else f"Cross-market {house}: unavailable")
+    return result
