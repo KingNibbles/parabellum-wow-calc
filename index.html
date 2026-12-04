@@ -196,6 +196,17 @@
     .custom-tip { position:fixed; display:none; pointer-events:none; z-index:3; background:var(--panel); color:var(--ink); border:1px solid #8d7049; padding:10px 14px; font-size:12px; box-shadow:0 8px 22px #0009; min-width:225px; }
     .tip-title { display:block; color:var(--bright); margin-bottom:5px; }
     .empty-row { text-align:center; color:var(--muted); padding:20px; }
+    .auction-feature { margin:12px 0; padding:14px; border:1px solid var(--edge); background:var(--inset); }
+    .auction-feature h3 { margin:0 0 4px; color:var(--bright); }
+    .auction-feature p { margin:6px 0; }
+    .auction-feature-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:10px; margin-top:10px; }
+    .auction-feature-card { border:1px solid var(--edge); padding:10px; min-width:0; }
+    .watch-target { border:0; margin:10px 0; padding:0; display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+    .watch-target legend { margin-bottom:4px; padding:0; }
+    .watch-target label { display:grid; gap:3px; color:var(--muted); font-size:12px; }
+    .watch-target input[type="number"] { width:64px; }
+    .watch-target label:first-of-type input { width:87px; }
+    .watch-actions { display:flex; gap:8px; flex-wrap:wrap; }
     .footer { color:var(--muted); margin-top:30px; padding-top:16px; border-top:1px solid var(--edge); font-size:12px; }
     @media (max-width:720px) {
       .header { padding:12px 0; flex-wrap:wrap; }
@@ -390,6 +401,11 @@
         <div><span class="panel-label">Trading desk</span><h2 id="materials-heading">Market Flips</h2>
           <p>Compare raw material listings with recent prices and look for vendor flips or gaps in the market.</p></div>
       </div>
+      <section class="auction-feature" aria-labelledby="dailyMoversHeading">
+        <h3 id="dailyMoversHeading">Daily material movers</h3>
+        <p id="dailyMoversNote" class="item-meta">Loading snapshot history…</p>
+        <div id="dailyMoversCards" class="auction-feature-grid"></div>
+      </section>
       <div class="toolbar">
         <input type="text" id="matSearchInput" aria-label="Search materials" oninput="renderMaterials()" placeholder="Search herb, ore, leather, dust..." />
         <label class="filter-box">
@@ -466,6 +482,12 @@
           <p>Search the latest snapshot, even for items that aren’t in a recipe. Buy estimates use the auction listings only.</p></div>
       </div>
       <button type="button" class="btn-secondary" id="returnToCraft" hidden onclick="returnToReagent()">← Back to recipe</button>
+      <section class="auction-feature" aria-labelledby="watchlistHeading">
+        <h3 id="watchlistHeading" tabindex="-1">Materials watchlist</h3>
+        <p class="item-meta">Saved in this browser only. Compare your targets against the latest auction snapshot.</p>
+        <p id="watchlistStatus" class="item-meta" role="status"></p>
+        <div id="watchlistCards" class="auction-feature-grid"></div>
+      </section>
       <div class="toolbar lookup-top">
         <input type="search" id="lookupSearch" aria-label="Search item name or ID" placeholder="Search item name or ID…" oninput="renderLookup()" />
         <label>Quantity <input type="number" min="1" max="999999" step="1" value="1" id="lookupQuantity" aria-label="Quantity to buy" oninput="renderLookup(false)" /></label>
@@ -627,6 +649,11 @@
       return { ahReturn, vendorReturn, deReturn, bestReturn: Math.max(ahReturn ?? -Infinity, vendorReturn, deReturn) };
     }
 
+    function craftBreakEven(c, quote) {
+      if (quote.cost === null || quote.produced < 1) return null;
+      const required = Math.ceil(quote.cost / quote.produced) + (c.deposit_fee || 0);
+      return Math.max(1, Math.ceil(required * 100 / 95));
+    }
     let marketDepth = null;
     let vendorOffers = {};
 
@@ -977,7 +1004,10 @@
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
       if (data.commodities_stale) document.getElementById("lastSyncedText").textContent += " · Commodities unavailable; last success: " + (data.commodity_time ? formatTimeAgo(data.commodity_time) : "unknown");
       auctionHistorySnapshot = data.auction_history_snapshot || 0;
+      watchSnapshotPartial = !!data.commodities_stale;
       buildLookup(data.auction_lookup);
+      renderWatchlist();
+      renderDailyMovers(data.daily_material_movers);
       renderTable();
       renderQueue();
       renderMaterials();
@@ -1074,6 +1104,7 @@
         const toggle = row.querySelector(".craft-detail-toggle");
         function togglePrices() {
           if (!detailRow.firstChild) {
+            const breakEven = craftBreakEven(c, quote);
             detailRow.innerHTML = `
               <td colspan="5">
                 <div class="detail-grid">
@@ -1085,6 +1116,9 @@
                   <div class="detail-card">
                     <span class="panel-label">Compare selling routes</span>
                     <dl class="detail-metrics">
+                      <dt>Lowest AH listing / item</dt><dd>${showPrice(quote.listing)}</dd>
+                      <dt>Break-even AH price / item</dt><dd>${breakEven === null ? "Unavailable" : formatCopper(breakEven)}</dd>
+                      <dt>Price gap vs. break-even / item</dt><dd>${quote.listing === null || breakEven === null ? "–" : showProfit(quote.listing - breakEven)}</dd>
                       <dt>Estimated AH profit</dt><dd>${showProfit(quote.ahProfit)}</dd>
                       <dt>Vendor proceeds</dt><dd>${formatCopper(quote.vendorReturn)}</dd>
                       <dt>Disenchant proceeds</dt><dd>${quote.deReturn > 0 ? formatCopper(quote.deReturn) : '–'}</dd>
@@ -1092,7 +1126,7 @@
                       <dt>7-day AH average</dt><dd>${c.avg_7d > 0 ? formatCopper(c.avg_7d) : 'Building history…'}</dd>
                     </dl>
                     ${supplyHtml ? `<p>${supplyHtml}</p>` : ""}
-                    <p>AH profit assumes all crafted items sell at the lowest listing, minus the 5% cut and an estimated deposit reserve. Sales are not guaranteed.</p>
+                    <p>Break-even assumes all crafted items sell at that price. It includes the 5% cut and an estimated deposit reserve. Sales are not guaranteed.</p>
                   </div>
                 </div>
               </td>`;
@@ -1115,6 +1149,173 @@
 
     let auctionHistorySnapshot = 0;
 
+    let auctionById = new Map();
+
+    const WATCHLIST_KEY = "parabellum-ah:materials-watchlist:v1";
+    const MAX_WATCH_ITEMS = 100;
+    const MAX_WATCH_PRICE = 9999999999;
+    let watchSnapshotPartial = false;
+    let watchStorageAvailable = true;
+    const watchlist = readWatchlist();
+
+    function readWatchlist() {
+      const list = Object.create(null);
+      let raw;
+      try { raw = window.localStorage.getItem(WATCHLIST_KEY); }
+      catch { watchStorageAvailable = false; return list; }
+      try {
+        const data = JSON.parse(raw || "[]");
+        if (!Array.isArray(data)) return list;
+        for (const row of data.slice(0, MAX_WATCH_ITEMS)) {
+          if (row && /^\d+$/.test(String(row.id)) && typeof row.name === "string" &&
+              Number.isSafeInteger(row.target) && row.target > 0 && row.target <= MAX_WATCH_PRICE) {
+            list[row.id] = { id: String(row.id), name: row.name.slice(0, 160), target: row.target };
+          }
+        }
+      } catch { /* An invalid saved list can be replaced. */ }
+      return list;
+    }
+
+    function watchNotice(message, persist = false) {
+      if (persist) {
+        try {
+          window.localStorage.setItem(WATCHLIST_KEY, JSON.stringify(Object.values(watchlist)));
+          watchStorageAvailable = true;
+        } catch { watchStorageAvailable = false; }
+      }
+      document.getElementById("watchlistStatus").textContent = [
+        message, watchStorageAvailable ? "" : "Browser storage is blocked. Changes last only on this page."
+      ].filter(Boolean).join(" ");
+    }
+
+    function watchedQuantity(tiers, target) {
+      return tiers.reduce((sum, [price, qty]) => price <= target ? sum + qty : sum, 0);
+    }
+
+    function readWatchTarget(values) {
+      if (values.some(value => !/^\d+$/.test(value))) return null;
+      const [gold, silver, copper] = values.map(Number);
+      const price = gold * 10000 + silver * 100 + copper;
+      return Number.isSafeInteger(price) && price > 0 && price <= MAX_WATCH_PRICE &&
+        silver < 100 && copper < 100 ? price : null;
+    }
+
+    function renderWatchlist() {
+      const cards = document.getElementById("watchlistCards");
+      cards.innerHTML = Object.values(watchlist).map(entry => {
+        const row = auctionById.get(entry.id);
+        const target = entry.target;
+        const qty = row ? watchedQuantity(row.tiers, target) : 0;
+        const stock = !marketDepth || (!row && watchSnapshotPartial)
+          ? "Stock unavailable in this snapshot"
+          : (watchSnapshotPartial ? "At least " : "") + qty.toLocaleString() + " at or below target";
+        return `<article class="auction-feature-card" data-watched-id="${entry.id}">
+          <strong>${escapePriceLabel(row?.name || entry.name || "Item #" + entry.id)}</strong>
+          <p class="${qty > 0 ? "profit-pos" : "item-meta"}">${stock}</p>
+          <p class="item-meta">Target: ${formatCopper(target)} · Lowest: ${row ? formatCopper(row.lowest) : "Not available"}</p>
+          <form data-target-form="${entry.id}">
+            <fieldset class="watch-target">
+              <legend class="item-meta">Target price per item</legend>
+              <label>Gold <input type="number" name="gold" min="0" max="999999" required value="${Math.floor(target / 10000)}"></label>
+              <label>Silver <input type="number" name="silver" min="0" max="99" required value="${Math.floor(target / 100) % 100}"></label>
+              <label>Copper <input type="number" name="copper" min="0" max="99" required value="${target % 100}"></label>
+              <button type="submit" class="btn-secondary">Save target</button>
+            </fieldset>
+          </form>
+          <div class="watch-actions">
+            ${row ? `<button type="button" class="btn-secondary" data-view-auction="${entry.id}">View chart</button>` : ""}
+            <button type="button" class="btn-danger" data-remove-watch="${entry.id}">Remove</button>
+          </div>
+        </article>`;
+      }).join("") || '<p class="item-meta">Open an item below and choose “Watch item” to add it here.</p>';
+    }
+
+    function watchItem(row, button) {
+      if (!Object.hasOwn(watchlist, row.id)) {
+        if (Object.keys(watchlist).length >= MAX_WATCH_ITEMS) {
+          watchNotice("Watchlist is full. Remove an item to add another.");
+          document.getElementById("watchlistHeading").focus();
+          return;
+        }
+        watchlist[row.id] = { id: row.id, name: row.name, target: Math.min(row.lowest, MAX_WATCH_PRICE) };
+        button.textContent = "Edit watch target";
+        watchNotice("Added " + (row.name || "item #" + row.id) + ". Edit the target to change it.", true);
+        renderWatchlist();
+      }
+      document.querySelector(`[data-watched-id="${row.id}"] input`)?.focus();
+    }
+
+    function openAuctionChart(id) {
+      const search = document.getElementById("lookupSearch");
+      search.value = id;
+      switchTab("lookup");
+      renderLookup(true, id);
+      const summary = document.getElementById("lookupResults").querySelector("details[open] > summary");
+      (summary || search).focus();
+    }
+
+    function renderDailyMovers(movers) {
+      const note = document.getElementById("dailyMoversNote");
+      const cards = document.getElementById("dailyMoversCards");
+      if (!movers) {
+        note.textContent = "Waiting for two usable auction snapshots about 24 hours apart.";
+        cards.innerHTML = "";
+        return;
+      }
+      const timeLabel = ts => new Date(ts * 1000).toLocaleString(undefined,
+        {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+      note.textContent = "Largest percentage changes in lowest listed recipe-material prices. " +
+        timeLabel(movers.from) + " → " + timeLabel(movers.to) + " (local time). Listings, not sales.";
+      cards.innerHTML = [["Material of the Day", movers.up, "profit-pos", "No material rose."],
+                         ["Biggest Drop", movers.down, "profit-neg", "No material fell."]].map(([title, row, color, empty]) => {
+        if (!row || !/^\d+$/.test(String(row.id))) return `<div class="auction-feature-card"><span class="panel-label">${title}</span><p>${empty}</p></div>`;
+        const pct = row.pct.toLocaleString(undefined, { maximumFractionDigits: 1, signDisplay: "always" });
+        const shownPct = Math.abs(row.pct) < .05 ? (row.pct > 0 ? "+<0.1" : "−<0.1") : pct;
+        return `<div class="auction-feature-card">
+          <span class="panel-label">${title}</span>
+          <p><strong>${escapePriceLabel(row.name)}</strong> <span class="${color}">${shownPct.replace("<", "&lt;")}%</span></p>
+          <p>${formatCopper(row.before)} → ${formatCopper(row.after)} per item</p>
+          <button type="button" class="btn-secondary" data-view-auction="${row.id}">View chart</button>
+        </div>`;
+      }).join("");
+    }
+
+    function wireAuctionFeatures() {
+      const cards = document.getElementById("watchlistCards");
+      cards.addEventListener("submit", event => {
+        const form = event.target;
+        if (!form.matches("[data-target-form]")) return;
+        event.preventDefault();
+        const entry = watchlist[form.dataset.targetForm];
+        if (!entry) return;
+        const target = readWatchTarget(["gold", "silver", "copper"].map(name => form.elements.namedItem(name).value));
+        if (target === null) { watchNotice("Enter a target above zero with 0–99 silver and copper."); return; }
+        entry.target = target;
+        watchNotice("Target updated.", true);
+        renderWatchlist();
+        cards.querySelector(`[data-target-form="${entry.id}"] button`)?.focus();
+      });
+      cards.addEventListener("click", event => {
+        const button = event.target.closest("button[data-remove-watch]");
+        if (!button) return;
+        const id = button.dataset.removeWatch;
+        delete watchlist[id];
+        const lookupButton = document.querySelector(`[data-watch-item="${id}"]`);
+        if (lookupButton) lookupButton.textContent = "☆ Watch item";
+        watchNotice("Removed from watchlist.", true);
+        renderWatchlist();
+        document.getElementById("watchlistHeading").focus();
+      });
+      for (const region of [cards, document.getElementById("dailyMoversCards")]) {
+        region.addEventListener("click", event => {
+          const button = event.target.closest("button[data-view-auction]");
+          if (button) openAuctionChart(button.dataset.viewAuction);
+        });
+      }
+      watchNotice("");
+      renderWatchlist();
+    }
+
     function buildLookup(metadata) {
       // Older cached exports still work with the names already present in each tab.
       const fallback = new Map([...allCrafts, ...allMaterials, ...allBoe].map(row => [String(row.item_id), row]));
@@ -1125,6 +1326,7 @@
         return [{ id, name: name || old?.name || "", avg: avg || old?.avg_7d || null, tiers,
           lowest: tiers[0][0], stock: tiers.reduce((sum, [,qty]) => sum + qty, 0) }];
       });
+      auctionById = new Map(auctionLookup.map(row => [row.id, row]));
     }
 
     function lookupBuyQuote(tiers, wanted) {
@@ -1207,6 +1409,7 @@
             <span class="lookup-metric"><small>Buy ${wanted?.toLocaleString() || "–"}</small><span>${price}</span></span>
           </summary>
           <div class="lookup-details">
+            <p><button type="button" class="btn-secondary" data-watch-item="${row.id}">${Object.hasOwn(watchlist, row.id) ? "Edit watch target" : "☆ Watch item"}</button></p>
             <div class="lookup-history">Loading market history…</div>
             <div class="panel-label">Auction price tiers</div><ul class="tier-levels"></ul>
           </div>
@@ -1214,6 +1417,7 @@
       }).join("");
       for (const details of results.querySelectorAll(".lookup-item")) {
         const row = filtered.find(entry => entry.id === details.dataset.itemId);
+        details.querySelector("[data-watch-item]").addEventListener("click", event => watchItem(row, event.currentTarget));
         const fillDetails = () => {
           if (!details.open) return;
           const history = details.querySelector(".lookup-history");
@@ -1359,6 +1563,7 @@
       `).join("");
     }
 
+    wireAuctionFeatures();
     loadCrafts();
   </script>
 </body>
