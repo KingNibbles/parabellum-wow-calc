@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#13110f" />
-  <title>&lt;Parabellum&gt; — WoW Forever Crafting, Disenchant &amp; Market Flip Calculator</title>
+  <title>Parabellum AH</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <script src="./market-history.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -55,6 +57,37 @@
     .lookup-metric { display:grid; gap:2px; min-width:0; font-variant-numeric:tabular-nums; }
     .lookup-metric small { color:var(--muted); font-size:10px; letter-spacing:.06em; text-transform:uppercase; }
     .lookup-details { padding:0 12px 12px; }
+    .lookup-history { margin:4px 0 14px; padding:14px; background:var(--inset); border:1px solid var(--edge); color:var(--muted); }
+    .history-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 14px; padding-bottom:9px; border-bottom:1px solid var(--edge); }
+    .history-header strong { display:block; color:var(--ink); font:600 22px var(--serif); }
+    .history-header > span, .history-note, .history-scrub, .history-readout, .history-axis, .history-dates { font-size:12px; }
+    .history-chart { margin-top:11px; }
+    .history-chart h4 { margin:0 0 3px; font-size:13px; color:var(--trace); }
+    .history-chart p { margin:0; }
+    .history-price { --trace:var(--brass); }
+    .history-stock { --trace:var(--jade); }
+    .history-plot { display:grid; grid-template-columns:6.8rem minmax(0,1fr); gap:6px; }
+    .history-plot svg { display:block; width:100%; height:104px; overflow:hidden; }
+    .history-plot path, .history-selected { fill:none; vector-effect:non-scaling-stroke; }
+    .history-grid { stroke:var(--edge); }
+    .history-line { stroke:var(--trace); stroke-width:2px; }
+    .history-dot { stroke:var(--trace); stroke-width:5px; stroke-linecap:round; }
+    .history-selected { stroke:var(--muted); stroke-dasharray:3 3; }
+    .history-selected[hidden] { display:none; }
+    .history-axis, .history-dates { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+    .history-axis { flex-direction:column; align-items:flex-end; padding:1px 2px 0 0; }
+    .history-dates { margin:1px 4px 0 7.18rem; gap:6px; }
+    .history-scrub { display:flex; align-items:center; flex-wrap:wrap; gap:2px 12px; margin-top:10px; }
+    .history-scrub input { accent-color:var(--brass); flex:1; min-width:100px; }
+    .history-readout { display:block; margin-top:4px; color:var(--ink); font-variant-numeric:tabular-nums; }
+    .history-note { margin:8px 0 0; }
+    @media (max-width:520px) {
+      .lookup-history { padding:9px; }
+      .history-plot { grid-template-columns:4.8rem minmax(0,1fr); }
+      .history-axis { font-size:10px; }
+      .history-dates { margin-left:5.18rem; }
+      .history-plot svg { height:86px; }
+    }
     .lookup-details .tier-levels { padding-left:0; max-height:15rem; }
     .lookup-details ul { margin:0; padding:0; list-style:none; }
     .lookup-details li { border-bottom:1px solid var(--edge); padding:4px 0; }
@@ -934,6 +967,7 @@
       allBoe = data.boe_flips || [];
       document.getElementById("lastSyncedText").textContent = `Last synced: ${formatTimeAgo(data.last_synced)}`;
       if (data.commodities_stale) document.getElementById("lastSyncedText").textContent += " · Commodities unavailable; last success: " + (data.commodity_time ? formatTimeAgo(data.commodity_time) : "unknown");
+      auctionHistorySnapshot = data.auction_history_snapshot || 0;
       buildLookup(data.auction_lookup);
       renderTable();
       renderQueue();
@@ -1066,6 +1100,8 @@
     let boeSortKey = "profit";
     let boeSortAsc = false;
 
+    let auctionHistorySnapshot = 0;
+
     function buildLookup(metadata) {
       // Older cached exports still work with the names already present in each tab.
       const fallback = new Map([...allCrafts, ...allMaterials, ...allBoe].map(row => [String(row.item_id), row]));
@@ -1133,21 +1169,33 @@
             <span class="lookup-metric"><small>Available</small><span>${row.stock.toLocaleString()}</span></span>
             <span class="lookup-metric"><small>Buy ${wanted?.toLocaleString() || "–"}</small><span>${price}</span></span>
           </summary>
-          <div class="lookup-details"><div class="panel-label">Auction price tiers</div><ul class="tier-levels"></ul></div>
+          <div class="lookup-details">
+            <div class="lookup-history">Loading market history…</div>
+            <div class="panel-label">Auction price tiers</div><ul class="tier-levels"></ul>
+          </div>
         </details>`;
       }).join("");
       for (const details of results.querySelectorAll(".lookup-item")) {
         const row = filtered.find(entry => entry.id === details.dataset.itemId);
-        const fillTiers = () => {
+        const fillDetails = () => {
           if (!details.open) return;
+          const history = details.querySelector(".lookup-history");
+          if (!history.dataset.loaded) {
+            history.dataset.loaded = "yes";
+            if (window.ParabellumHistory) {
+              window.ParabellumHistory.mountChart(history, row.id, auctionHistorySnapshot, formatCopperPlain);
+            } else {
+              history.textContent = "Market history is temporarily unavailable.";
+            }
+          }
           const list = details.querySelector("ul");
           if (list.childElementCount) return;
           const quote = wanted === null ? null : lookupBuyQuote(row.tiers, wanted);
           list.innerHTML = row.tiers.map(([price, qty]) => `<li>${formatCopper(price)} each · ${qty.toLocaleString()} available
             ${quote?.purchases.has(price) ? `<strong class="profit-pos"> · Buy ${quote.purchases.get(price).toLocaleString()}</strong>` : ""}</li>`).join("");
         };
-        details.addEventListener("toggle", fillTiers);
-        fillTiers();
+        details.addEventListener("toggle", fillDetails);
+        fillDetails();
       }
     }
 
