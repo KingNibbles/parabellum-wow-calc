@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 from app import sync_blizzard_prices, list_crafts, get_db
 from cross_market import build_comparison
+from vendor_blackwater import build_vendor_blackwater
 
 HISTORY_SECONDS = 7 * 86400
 HISTORY_SHARDS = 32
@@ -309,6 +310,7 @@ def main():
             alliance["prices"].setdefault(item, [price, qty])
     cross_market = build_comparison(payload["crafts"], payload["items"], alliance,
                                     sync_res.get("other_markets", {}))
+    vendor_blackwater = build_vendor_blackwater(conn, sync_res.get("other_markets", {}).get("blackwater", {}), now_ts)
     conn.close()
 
     light_payload = {
@@ -322,6 +324,7 @@ def main():
         "commodity_time": int(sync.get("commodities", 0)),
         "materials": materials,
         "cross_market": cross_market,
+        "vendor_blackwater": vendor_blackwater,
         "daily_material_movers": daily_material_movers,
         "boe_flips": boe_flips,
         "last_synced": now_ts,
