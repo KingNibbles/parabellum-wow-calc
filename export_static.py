@@ -2,16 +2,27 @@ import os
 import json
 import time
 import requests
+from pathlib import Path
 from app import sync_blizzard, list_crafts, get_db, REGION
+
+HISTORY_SECONDS = 7 * 86400
+HISTORY_SHARDS = 32
 
 def ensure_history_table(conn):
     conn.execute("""
         CREATE TABLE IF NOT EXISTS price_history (
             item_id INTEGER,
             ts INTEGER,
-            min_buyout INTEGER
+            min_buyout INTEGER,
+            listed_qty INTEGER,
+            partial INTEGER NOT NULL DEFAULT 0
         )
     """)
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(price_history)")}
+    if "listed_qty" not in columns:
+        conn.execute("ALTER TABLE price_history ADD COLUMN listed_qty INTEGER")
+    if "partial" not in columns:
+        conn.execute("ALTER TABLE price_history ADD COLUMN partial INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_price_hist_item_ts ON price_history(item_id, ts)")
 
 def enrich_unknown_ah_items(conn, limit=150):
@@ -71,21 +82,21 @@ def enrich_unknown_ah_items(conn, limit=150):
     conn.commit()
     return added
 
-def record_and_get_7d_avg(conn, now_ts):
+def record_and_get_7d_avg(conn, now_ts, partial=False):
     ensure_history_table(conn)
-    cutoff = now_ts - (7 * 86400)
+    cutoff = now_ts - HISTORY_SECONDS
     conn.execute("DELETE FROM price_history WHERE ts < ?", (cutoff,))
 
     last_ts_row = conn.execute("SELECT MAX(ts) AS max_ts FROM price_history").fetchone()
     last_ts = last_ts_row["max_ts"] or 0
     if now_ts - last_ts >= 3000:
         conn.execute("""
-            INSERT INTO price_history (item_id, ts, min_buyout)
-            SELECT item_id, ?, min_buyout
+            INSERT INTO price_history (item_id, ts, min_buyout, listed_qty, partial)
+            SELECT item_id, ?, min_buyout, listed_qty, ?
             FROM ah_prices
             WHERE min_buyout > 0
-        """, (now_ts,))
-        conn.commit()
+        """, (now_ts, int(partial)))
+    conn.commit()
 
     rows = conn.execute("""
         SELECT item_id, AVG(min_buyout) AS avg_7d
@@ -93,6 +104,30 @@ def record_and_get_7d_avg(conn, now_ts):
         GROUP BY item_id
     """).fetchall()
     return {r["item_id"]: int(round(r["avg_7d"])) for r in rows}
+
+def export_auction_history(conn, snapshot_ts, lookup, directory=Path("auction-history")):
+    # Only download the shard of the expanded item. A shared timeline preserves gaps.
+    times = [row["ts"] for row in conn.execute(
+        "SELECT DISTINCT ts FROM price_history WHERE ts <= ? AND partial = 0 ORDER BY ts",
+        (snapshot_ts,)
+    )]
+    positions = {stamp: index for index, stamp in enumerate(times)}
+    shards = [{} for _ in range(HISTORY_SHARDS)]
+    for row in conn.execute("""
+        SELECT item_id, ts, min_buyout, listed_qty FROM price_history
+        WHERE ts <= ? AND partial = 0 ORDER BY item_id, ts
+    """, (snapshot_ts,)):
+        item = row["item_id"]
+        if item in lookup:
+            shards[item % HISTORY_SHARDS].setdefault(item, []).append([
+                positions[row["ts"]], row["min_buyout"], row["listed_qty"]
+            ])
+    directory.mkdir(parents=True, exist_ok=True)
+    for shard, items in enumerate(shards):
+        with (directory / f"{shard}.json").open("w", encoding="utf-8") as stream:
+            json.dump({"snapshot": snapshot_ts, "times": times, "items": items},
+                      stream, separators=(",", ":"))
+
 
 def get_raw_materials(conn, avg_map):
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(ah_prices)").fetchall()]
@@ -255,7 +290,8 @@ def main():
     print("Calculating craft, vendor, disenchant, history & BoE flips...")
     payload = list_crafts()
     now_ts = payload["last_synced"] or int(time.time())
-    avg_map = record_and_get_7d_avg(conn, now_ts)
+    sync = dict(conn.execute("SELECT key, value FROM sync_meta"))
+    avg_map = record_and_get_7d_avg(conn, now_ts, partial=sync.get("commodities_stale") == "1")
 
     for c in payload["crafts"]:
         avg7 = avg_map.get(c["item_id"], 0)
@@ -269,7 +305,8 @@ def main():
     for row in conn.execute("""SELECT item_id, price, SUM(qty) AS qty FROM auction_depth
                                GROUP BY item_id, price ORDER BY item_id, price"""):
         depth.setdefault(row["item_id"], []).append([row["price"], row["qty"]])
-    sync = dict(conn.execute("SELECT key, value FROM sync_meta"))
+    auction_lookup = build_auction_lookup(depth, payload["items"], avg_map)
+    export_auction_history(conn, now_ts, auction_lookup)
     vendors = {i: item["vendor_buy_price"] for i, item in payload["items"].items()
                if (item.get("vendor_buy_price") or 0) > 0}
     conn.close()
@@ -278,7 +315,8 @@ def main():
         "recipe_skill_audit_version": 1,
         "crafts": payload["crafts"],
         "depth": depth,
-        "auction_lookup": build_auction_lookup(depth, payload["items"], avg_map),
+        "auction_lookup": auction_lookup,
+        "auction_history_snapshot": now_ts,
         "vendors": vendors,
         "commodities_stale": sync.get("commodities_stale") == "1",
         "commodity_time": int(sync.get("commodities", 0)),
