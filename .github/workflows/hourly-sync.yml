@@ -33,6 +33,6 @@ jobs:
         run: |
           git config user.name "Parabellum Bot"
           git config user.email "bot@://github.com"
-          git add crafts.json wow_forever.db
+          git add crafts.json wow_forever.db auction-history/
           git diff --staged --quiet || git commit -m "Hourly Blizzard AH sync"
           git push
