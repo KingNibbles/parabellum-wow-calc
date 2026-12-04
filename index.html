@@ -452,7 +452,7 @@
             <tbody id="vendorFlipRows"></tbody>
           </table>
         </div>
-        <p class="item-meta">When enough history is available, the estimate uses the lower of today’s lowest listing and the 7-day average. Until then, “Snapshot only” estimates can be distorted by a single listing. History measures asking prices, not sales.</p>
+        <p class="item-meta">When enough history is available, the estimate uses the lower of today’s lowest listing and the 7-day average. Until then, “Snapshot only” estimates can be distorted by a single listing. Demand unknown: we don’t have completed sales data. The history measures asking prices only.</p>
         <p class="item-meta">Estimates subtract Blackwater’s 15% cut, but not deposits or relisting costs. Check the vendor price in-game; reputation discounts can lower it. <a href="https://hearthproof.com/ledger/" target="_blank" rel="noopener">In-game vendor price observations</a></p>
       </section>
       <div id="flips-alliance">
@@ -1247,7 +1247,7 @@
         const samples = `<small class="item-meta">${row.samples} listing snapshot${row.samples === 1 ? "" : "s"}</small>`;
         const history = (row.avg !== null ? formatCopper(row.avg) : "Building history") + samples;
         const profit = row.quote?.profit == null ? "–" : showProfit(row.quote.profit) +
-          `<small class="item-meta">${row.quote.units} units · ${row.avg === null ? "Snapshot only" : "History-checked estimate"}</small>`;
+          `<small class="item-meta">${row.quote.units} units · ${row.avg === null ? "Snapshot only" : "History-checked estimate"} · Demand unknown</small>`;
         return `<tr><td data-label="Item and vendor"><strong>${escapePriceLabel(row.name)}</strong>
           <small class="item-meta">${escapePriceLabel(row.vendor)} · ${escapePriceLabel(row.where)}</small></td>
           <td data-label="Vendor cost">${purchase}${spend}</td>
