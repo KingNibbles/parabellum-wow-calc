@@ -197,6 +197,13 @@
     .tip-title { display:block; color:var(--bright); margin-bottom:5px; }
     .empty-row { text-align:center; color:var(--muted); padding:20px; }
     .auction-feature { margin:12px 0; padding:14px; border:1px solid var(--edge); background:var(--inset); }
+    .flips-nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+    .flips-nav button[aria-pressed="true"] { border-color:var(--brass); color:var(--bright); box-shadow:inset 0 -2px var(--brass); }
+    .flips-movers { padding:10px 12px; }
+    .flips-movers .auction-feature-grid { margin-top:6px; gap:8px; }
+    .flips-movers .auction-feature-card { padding:8px; }
+    .flips-movers .auction-feature-card p { margin:3px 0; }
+    .vendor-blackwater #vendorPacks { width:85px; }
     .cross-market > summary { cursor:pointer; color:var(--bright); }
     .cross-market > summary .item-meta { display:inline; margin-left:6px; }
     .cross-market #crossQuantity { width:90px; }
@@ -405,8 +412,14 @@
         <div><span class="panel-label">Trading desk</span><h2 id="materials-heading">Market Flips</h2>
           <p>Compare raw material listings with recent prices and look for vendor flips or gaps in the market.</p></div>
       </div>
-      <details class="auction-feature cross-market" open>
-        <summary><strong>Cross-Faction Flips</strong> <span class="item-meta">US Normal · Alliance character</span></summary>
+      <div class="flips-nav" role="group" aria-label="Market Flips views">
+        <button type="button" class="btn-secondary" data-flips-view="alliance" aria-controls="flips-alliance" aria-pressed="true">Alliance Flips</button>
+        <button type="button" class="btn-secondary" data-flips-view="cross" aria-controls="flips-cross" aria-pressed="false">Cross-Faction</button>
+        <button type="button" class="btn-secondary" data-flips-view="vendors" aria-controls="flips-vendors" aria-pressed="false">Vendor to Blackwater</button>
+      </div>
+      <section id="flips-cross" class="auction-feature cross-market" aria-labelledby="crossHeading" hidden>
+        <h3 id="crossHeading">Cross-Faction Flips</h3>
+        <p class="item-meta">US Normal · Alliance character</p>
         <p class="item-meta">Compare Alliance, Blackwater, and Horde crafting commodities. Horde is shown for reference, not ranked as a flip.</p>
         <div class="toolbar">
           <input type="search" id="crossSearch" aria-label="Find a crafting commodity" placeholder="Find a commodity or item ID…" />
@@ -423,8 +436,27 @@
         </div>
         <button type="button" id="crossMore" class="btn-secondary" hidden>Show more</button>
         <p class="item-meta">Quotes use stock at the lowest buy price and assume the quantity sells at the other house’s lowest listing, minus its cut (Alliance 5%, Blackwater 15%). Deposits and relisting costs aren’t included. Listings don’t prove demand.</p>
-      </details>
-      <section class="auction-feature" aria-labelledby="dailyMoversHeading">
+      </section>
+      <section id="flips-vendors" class="auction-feature vendor-blackwater" aria-labelledby="vendorBlackwaterHeading" hidden>
+        <h3 id="vendorBlackwaterHeading">Alliance vendors → Blackwater</h3>
+        <p class="item-meta">Buy from Stormwind vendors, then compare the cost with Blackwater’s lowest listing and its 7-day average.</p>
+        <div class="toolbar">
+          <input type="search" id="vendorFlipSearch" aria-label="Find vendor item" placeholder="Find a vendor item…" />
+          <label class="inline-label">Vendor purchases <input type="number" id="vendorPacks" min="1" max="200" step="1" value="1" /></label>
+          <label class="filter-box"><input type="checkbox" id="vendorFlipProfitOnly" checked /> Positive estimates only</label>
+        </div>
+        <p class="item-meta" id="vendorFlipStatus" role="status">Loading Blackwater listings…</p>
+        <div class="table-wrap">
+          <table aria-label="Alliance vendor to Blackwater flips">
+            <thead><tr><th scope="col">Item and vendor</th><th scope="col">Vendor cost</th><th scope="col">Blackwater now</th><th scope="col">7-day listing avg.</th><th scope="col">Est. profit after cut</th></tr></thead>
+            <tbody id="vendorFlipRows"></tbody>
+          </table>
+        </div>
+        <p class="item-meta">When enough history is available, the estimate uses the lower of today’s lowest listing and the 7-day average. Until then, “Snapshot only” estimates can be distorted by a single listing. History measures asking prices, not sales.</p>
+        <p class="item-meta">Estimates subtract Blackwater’s 15% cut, but not deposits or relisting costs. Check the vendor price in-game; reputation discounts can lower it. <a href="https://hearthproof.com/ledger/" target="_blank" rel="noopener">In-game vendor price observations</a></p>
+      </section>
+      <div id="flips-alliance">
+      <section class="auction-feature flips-movers" aria-labelledby="dailyMoversHeading">
         <h3 id="dailyMoversHeading">Daily material movers</h3>
         <p id="dailyMoversNote" class="item-meta">Loading snapshot history…</p>
         <div id="dailyMoversCards" class="auction-feature-grid"></div>
@@ -464,6 +496,7 @@
           </thead>
           <tbody id="matRows"></tbody>
         </table>
+      </div>
       </div>
     </section>
 
@@ -1032,7 +1065,9 @@
       renderWatchlist();
       renderDailyMovers(data.daily_material_movers);
       crossData = data.cross_market || null;
+      vendorFlipData = data.vendor_blackwater || null;
       renderCrossMarket();
+      renderVendorFlips();
       renderTable();
       renderQueue();
       renderMaterials();
@@ -1172,6 +1207,71 @@
     let boeSortKey = "profit";
     let boeSortAsc = false;
 
+
+
+    let vendorFlipData = null;
+
+    function estimateVendorFlip(row, purchases) {
+      const units = purchases * row.size;
+      const cost = purchases * row.cost;
+      const listing = row.blackwater?.[0] ?? null;
+      const sale = listing === null ? null : Math.min(listing, row.avg ?? listing);
+      return { units, cost, profit: sale === null ? null : Math.floor(sale * 85 / 100) * units - cost };
+    }
+
+    function renderVendorFlips() {
+      const search = document.getElementById("vendorFlipSearch").value.trim().toLowerCase();
+      const number = document.getElementById("vendorPacks").valueAsNumber;
+      const purchases = Number.isSafeInteger(number) && number >= 1 && number <= 200 ? number : null;
+      const profitOnly = document.getElementById("vendorFlipProfitOnly").checked;
+      const current = !!vendorFlipData?.fetched && Date.now() / 1000 - vendorFlipData.fetched <= CROSS_FRESH_SECONDS;
+      const rows = (vendorFlipData?.items || []).map(row => {
+        const marketRow = current ? row : { ...row, blackwater: null };
+        return { ...marketRow, quote: purchases === null ? null : estimateVendorFlip(marketRow, purchases) };
+      }).filter(row => (!search || row.name.toLowerCase().includes(search) || String(row.id) === search) &&
+        (!profitOnly || !current || purchases === null || row.quote?.profit > 0));
+      rows.sort((a,b) => Number(b.avg !== null) - Number(a.avg !== null) ||
+        (b.quote?.profit ?? -Infinity) - (a.quote?.profit ?? -Infinity) || a.name.localeCompare(b.name));
+      const status = !vendorFlipData ? "Waiting for the first vendor export."
+        : !current ? "No current Blackwater snapshot. Vendor costs still shown; profit is unavailable."
+        : purchases === null ? "Enter a whole number of vendor purchases from 1 to 200."
+        : `${rows.length} matches · Blackwater fetched ${new Date(vendorFlipData.fetched * 1000).toLocaleString()}`;
+      document.getElementById("vendorFlipStatus").textContent = status;
+      document.getElementById("vendorFlipRows").innerHTML = rows.map(row => {
+        const purchase = `${formatCopper(row.cost)} for ${row.size}`;
+        const spend = row.quote && purchases > 1
+          ? `<small class="item-meta">${formatCopper(row.quote.cost)} total for ${row.quote.units} units</small>` : "";
+        const currentPrice = row.blackwater
+          ? `${formatCopper(row.blackwater[0])}<small class="item-meta">${row.blackwater[1].toLocaleString()} listed at this price</small>`
+          : current ? "Not listed" : "Unavailable";
+        const samples = `<small class="item-meta">${row.samples} listing snapshot${row.samples === 1 ? "" : "s"}</small>`;
+        const history = (row.avg !== null ? formatCopper(row.avg) : "Building history") + samples;
+        const profit = row.quote?.profit == null ? "–" : showProfit(row.quote.profit) +
+          `<small class="item-meta">${row.quote.units} units · ${row.avg === null ? "Snapshot only" : "History-checked estimate"}</small>`;
+        return `<tr><td data-label="Item and vendor"><strong>${escapePriceLabel(row.name)}</strong>
+          <small class="item-meta">${escapePriceLabel(row.vendor)} · ${escapePriceLabel(row.where)}</small></td>
+          <td data-label="Vendor cost">${purchase}${spend}</td>
+          <td data-label="Blackwater now">${currentPrice}</td>
+          <td data-label="7-day listing avg.">${history}</td>
+          <td data-label="Est. profit after cut">${profit}</td></tr>`;
+      }).join("") || '<tr><td class="empty-row" colspan="5">No matching vendor items. Turn off “Positive estimates only” to see more.</td></tr>';
+    }
+
+    function wireMarketFlipsViews() {
+      const buttons = [...document.querySelectorAll("[data-flips-view]")];
+      for (const button of buttons) button.addEventListener("click", () => {
+        for (const entry of buttons) {
+          const show = entry === button;
+          entry.setAttribute("aria-pressed", String(show));
+          document.getElementById("flips-" + entry.dataset.flipsView).hidden = !show;
+        }
+        if (button.dataset.flipsView === "cross") renderCrossMarket(false);
+        if (button.dataset.flipsView === "vendors") renderVendorFlips();
+      });
+      for (const [id, event] of [["vendorFlipSearch","input"],["vendorPacks","input"],["vendorFlipProfitOnly","change"]]) {
+        document.getElementById(id).addEventListener(event, renderVendorFlips);
+      }
+    }
 
     let crossData = null;
     let crossLimit = 25;
@@ -1662,6 +1762,7 @@
     }
 
     wireCrossMarket();
+    wireMarketFlipsViews();
     wireAuctionFeatures();
     loadCrafts();
   </script>
