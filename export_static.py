@@ -1,9 +1,7 @@
-import os
 import json
 import time
-import requests
 from pathlib import Path
-from app import sync_blizzard, list_crafts, get_db, REGION
+from app import sync_blizzard, list_crafts, get_db
 
 HISTORY_SECONDS = 7 * 86400
 HISTORY_SHARDS = 32
@@ -24,63 +22,6 @@ def ensure_history_table(conn):
     if "partial" not in columns:
         conn.execute("ALTER TABLE price_history ADD COLUMN partial INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_price_hist_item_ts ON price_history(item_id, ts)")
-
-def enrich_unknown_ah_items(conn, limit=150):
-    cid = os.environ.get("BLIZZARD_CLIENT_ID")
-    csec = os.environ.get("BLIZZARD_CLIENT_SECRET")
-    if not cid or not csec:
-        return 0
-
-    unknown = conn.execute("""
-        SELECT a.item_id
-        FROM ah_prices a
-        LEFT JOIN items i ON a.item_id = i.item_id
-        WHERE a.min_buyout > 0 AND i.item_id IS NULL
-        LIMIT ?
-    """, (limit,)).fetchall()
-    if not unknown:
-        return 0
-
-    try:
-        tok = requests.post(
-            "https://battle.net",
-            data={"grant_type": "client_credentials"},
-            auth=(cid, csec),
-            timeout=10,
-        ).json().get("access_token")
-        if not tok:
-            return 0
-    except Exception:
-        return 0
-
-    headers = {"Authorization": f"Bearer {tok}"}
-    added = 0
-    for row in unknown:
-        iid = row["item_id"]
-        try:
-            r = requests.get(
-                f"https://{REGION}://{iid}?namespace=static-classic1x-{REGION}&locale=en_US",
-                headers=headers,
-                timeout=5,
-            )
-            if r.status_code != 200:
-                continue
-            data = r.json()
-            name = data.get("name", f"Item #{iid}")
-            sell_price = data.get("sell_price", 0) or 0
-            ilvl = data.get("level", 0) or 0
-            qual = (data.get("quality") or {}).get("type", "COMMON")
-            iclass = (data.get("item_class") or {}).get("name", "")
-            conn.execute("""
-                INSERT OR IGNORE INTO items (item_id, name, vendor_sell_price, vendor_buy_price, item_level, quality, item_class)
-                VALUES (?, ?, ?, NULL, ?, ?, ?)
-            """, (iid, name, sell_price, ilvl, qual, iclass))
-            added += 1
-        except Exception:
-            continue
-
-    conn.commit()
-    return added
 
 def record_and_get_7d_avg(conn, now_ts, partial=False):
     ensure_history_table(conn)
@@ -267,12 +208,20 @@ def get_boe_de_flips(conn, avg_map):
     flips.sort(key=lambda x: x["profit"], reverse=True)
     return flips
 
-def build_auction_lookup(depth, items, avg_map):
-    # Keep every current auction item, even if its name isn't in our catalog.
-    return {
-        item_id: [(items.get(item_id) or {}).get("name"), avg_map.get(item_id) or None]
-        for item_id in depth
-    }
+def load_auction_item_names():
+    path = Path(__file__).with_name("auction_item_names.json")
+    return json.loads(path.read_text(encoding="utf-8"))["names"]
+
+
+def build_auction_lookup(depth, items, avg_map, names):
+    # Use name metadata only: keep prices, vendor values and item stats untouched.
+    lookup = {}
+    for item_id in depth:
+        name = (items.get(item_id) or {}).get("name")
+        if not name or not name.strip() or name == f"Item #{item_id}":
+            name = names.get(str(item_id))
+        lookup[item_id] = [name, avg_map.get(item_id) or None]
+    return lookup
 
 
 def main():
@@ -283,9 +232,6 @@ def main():
     print(f"Synced {sync_res.get('updated_items', 0)} items.")
 
     conn = get_db()
-    added = enrich_unknown_ah_items(conn, limit=150)
-    if added:
-        print(f"Cataloged {added} new AH items into local database.")
 
     print("Calculating craft, vendor, disenchant, history & BoE flips...")
     payload = list_crafts()
@@ -305,7 +251,7 @@ def main():
     for row in conn.execute("""SELECT item_id, price, SUM(qty) AS qty FROM auction_depth
                                GROUP BY item_id, price ORDER BY item_id, price"""):
         depth.setdefault(row["item_id"], []).append([row["price"], row["qty"]])
-    auction_lookup = build_auction_lookup(depth, payload["items"], avg_map)
+    auction_lookup = build_auction_lookup(depth, payload["items"], avg_map, load_auction_item_names())
     export_auction_history(conn, now_ts, auction_lookup)
     vendors = {i: item["vendor_buy_price"] for i, item in payload["items"].items()
                if (item.get("vendor_buy_price") or 0) > 0}

@@ -190,6 +190,9 @@
     .tier-details summary { color:var(--brass); }
     .tier-levels { display:grid; gap:4px; max-height:12rem; overflow:auto; padding:6px 0 0 12px; }
     .reagent-total { white-space:nowrap; }
+    button.reagent-history { color:var(--brass); border:0; background:none; padding:0; font:inherit; text-align:left; text-decoration:underline; text-underline-offset:3px; }
+    button.reagent-history:hover { color:var(--bright); }
+    #returnToCraft { margin:0 0 10px; }
     .custom-tip { position:fixed; display:none; pointer-events:none; z-index:3; background:var(--panel); color:var(--ink); border:1px solid #8d7049; padding:10px 14px; font-size:12px; box-shadow:0 8px 22px #0009; min-width:225px; }
     .tip-title { display:block; color:var(--bright); margin-bottom:5px; }
     .empty-row { text-align:center; color:var(--muted); padding:20px; }
@@ -462,6 +465,7 @@
         <div><span class="panel-label">Auction listings</span><h2 id="lookup-heading">Item Lookup</h2>
           <p>Search the latest snapshot, even for items that aren’t in a recipe. Buy estimates use the auction listings only.</p></div>
       </div>
+      <button type="button" class="btn-secondary" id="returnToCraft" hidden onclick="returnToReagent()">← Back to recipe</button>
       <div class="toolbar lookup-top">
         <input type="search" id="lookupSearch" aria-label="Search item name or ID" placeholder="Search item name or ID…" oninput="renderLookup()" />
         <label>Quantity <input type="number" min="1" max="999999" step="1" value="1" id="lookupQuantity" aria-label="Quantity to buy" oninput="renderLookup(false)" /></label>
@@ -649,7 +653,7 @@
         cost += needed * vendor;
         needed = 0;
       }
-      return { name: reagent.name, quantity, cost, needed, vendor, tiers, purchases };
+      return { itemId: reagent.item_id, name: reagent.name, quantity, cost, needed, vendor, tiers, purchases };
     }
 
     function craftMarketQuote(c, wanted) {
@@ -691,7 +695,12 @@
       ).join(" + ");
       const status = !marketDepth ? "Price tiers unavailable"
         : r.needed ? `${r.needed.toLocaleString()} short` : formatCopper(r.cost);
-      return `<li><div><strong>${r.quantity.toLocaleString()} × ${escapePriceLabel(r.name)}</strong>
+      const itemId = String(r.itemId);
+      const name = escapePriceLabel(r.name);
+      const material = r.tiers.length && /^\d+$/.test(itemId)
+        ? `<button type="button" class="reagent-history" data-history-item="${itemId}" title="View auction price history">${name} <span aria-hidden="true">↗</span></button>`
+        : name;
+      return `<li><div><strong>${r.quantity.toLocaleString()} × ${material}</strong>
         <details class="tier-details"><summary>Auction price tiers${r.tiers.length ? ` (${r.tiers.length})` : ""}</summary>
           <div class="tier-levels">${offers || "<span>No auction listings in this snapshot</span>"}</div>
           ${r.vendor !== null ? `<div>Vendor: ${formatCopper(r.vendor)} each</div>` : ""}
@@ -1092,6 +1101,10 @@
           toggle.setAttribute("aria-expanded", String(open));
         }
         toggle.addEventListener("click", togglePrices);
+        detailRow.addEventListener("click", event => {
+          const source = event.target.closest("button[data-history-item]");
+          if (source) openReagentHistory(source);
+        });
         tbody.appendChild(detailRow);
       });
     }
@@ -1132,7 +1145,30 @@
       renderLookup(false);
     }
 
-    function renderLookup(resetPage = true) {
+    let reagentHistorySource = null;
+
+    function openReagentHistory(source) {
+      const id = source.dataset.historyItem;
+      const search = document.getElementById("lookupSearch");
+      reagentHistorySource = source;
+      document.getElementById("returnToCraft").hidden = false;
+      search.value = id;
+      switchTab("lookup");
+      renderLookup(true, id);
+      const summary = document.getElementById("lookupResults").querySelector("details[open] > summary");
+      (summary || search).focus({preventScroll: true});
+      document.getElementById("lookupSection").scrollIntoView({block: "start"});
+    }
+
+    function returnToReagent() {
+      const source = reagentHistorySource;
+      reagentHistorySource = null;
+      document.getElementById("returnToCraft").hidden = true;
+      switchTab("crafts");
+      (source?.isConnected ? source : document.getElementById("tabCraftsBtn")).focus();
+    }
+
+    function renderLookup(resetPage = true, openItemId = null) {
       if (resetPage) lookupPage = 1;
       const search = document.getElementById("lookupSearch").value.toLowerCase().trim();
       const sort = document.getElementById("lookupSort").value;
@@ -1155,6 +1191,7 @@
       document.getElementById("lookupNext").disabled = lookupPage >= pages;
       const results = document.getElementById("lookupResults");
       const openIds = new Set([...results.querySelectorAll("details[open]")].map(row => row.dataset.itemId));
+      if (openItemId) openIds.add(openItemId);
       results.innerHTML = filtered.slice((lookupPage - 1) * size, lookupPage * size).map(row => {
         const quote = wanted === null ? null : lookupBuyQuote(row.tiers, wanted);
         const price = !quote ? "–" : quote.remaining
