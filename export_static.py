@@ -70,6 +70,48 @@ def export_auction_history(conn, snapshot_ts, lookup, directory=Path("auction-hi
                       stream, separators=(",", ":"))
 
 
+def get_daily_material_movers(conn, crafts, lookup, now_ts):
+    """Rank recipe reagents by percent change between complete snapshots."""
+    current = conn.execute("""
+        SELECT MAX(ts) FROM price_history
+        WHERE partial = 0 AND ts BETWEEN ? AND ?
+    """, (now_ts - 5400, now_ts)).fetchone()[0]
+    if current is None:
+        return None
+    target = current - 86400
+    baseline = conn.execute("""
+        SELECT ts FROM price_history
+        WHERE partial = 0 AND ts BETWEEN ? AND ?
+        ORDER BY ABS(ts - ?), ts DESC LIMIT 1
+    """, (target - 5400, target + 5400, target)).fetchone()
+    if baseline is None:
+        return None
+    previous = baseline[0]
+
+    reagents = {r["item_id"]: r["name"] for c in crafts for r in (c.get("breakdown") or [])}
+    movers = []
+    for row in conn.execute("""
+        SELECT p.item_id, MIN(p.min_buyout) AS before, MIN(n.min_buyout) AS after
+        FROM price_history p JOIN price_history n ON p.item_id = n.item_id
+        WHERE p.ts = ? AND n.ts = ? AND p.partial = 0 AND n.partial = 0
+          AND p.min_buyout > 0 AND n.min_buyout > 0
+        GROUP BY p.item_id
+    """, (previous, current)):
+        item, before, after = row
+        if item not in reagents or item not in lookup:
+            continue
+        pct = (after - before) * 100 / before
+        movers.append({"id": item, "name": lookup[item][0] or reagents[item] or f"Item #{item}",
+                       "before": before, "after": after, "pct": pct})
+    if not movers:
+        return None
+    up = max((m for m in movers if m["pct"] > 0),
+             key=lambda m: (m["pct"], m["after"] - m["before"], -m["id"]), default=None)
+    down = min((m for m in movers if m["pct"] < 0),
+               key=lambda m: (m["pct"], m["after"] - m["before"], m["id"]), default=None)
+    return {"from": previous, "to": current, "up": up, "down": down}
+
+
 def get_raw_materials(conn, avg_map):
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(ah_prices)").fetchall()]
     second_col = "COALESCE(a.second_buyout, 0)" if "second_buyout" in cols else "0"
@@ -253,6 +295,7 @@ def main():
         depth.setdefault(row["item_id"], []).append([row["price"], row["qty"]])
     auction_lookup = build_auction_lookup(depth, payload["items"], avg_map, load_auction_item_names())
     export_auction_history(conn, now_ts, auction_lookup)
+    daily_material_movers = get_daily_material_movers(conn, payload['crafts'], auction_lookup, now_ts)
     vendors = {i: item["vendor_buy_price"] for i, item in payload["items"].items()
                if (item.get("vendor_buy_price") or 0) > 0}
     conn.close()
@@ -267,6 +310,7 @@ def main():
         "commodities_stale": sync.get("commodities_stale") == "1",
         "commodity_time": int(sync.get("commodities", 0)),
         "materials": materials,
+        "daily_material_movers": daily_material_movers,
         "boe_flips": boe_flips,
         "last_synced": now_ts,
     }
