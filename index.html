@@ -199,6 +199,11 @@
     .auction-feature { margin:12px 0; padding:14px; border:1px solid var(--edge); background:var(--inset); }
     .flips-nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
     .flips-nav button[aria-pressed="true"] { border-color:var(--brass); color:var(--bright); box-shadow:inset 0 -2px var(--brass); }
+    .mover-demand { margin:8px 0; padding-top:7px; border-top:1px solid rgba(255,255,255,.14); overflow-wrap:anywhere; }
+    .mover-demand summary { cursor:pointer; width:fit-content; max-width:100%; }
+    .mover-demand ul { margin:5px 0 6px; padding-inline-start:1.25em; }
+    .mover-demand li + li { margin-top:5px; }
+    .mover-demand a { color:inherit; text-decoration:underline; }
     .flips-movers { padding:10px 12px; }
     .flips-movers .auction-feature-grid { margin-top:6px; gap:8px; }
     .flips-movers .auction-feature-card { padding:8px; }
@@ -1451,6 +1456,60 @@
       (summary || search).focus();
     }
 
+    const moverRaidLaunch = Date.parse("2026-12-09T23:00:00Z") / 1000;
+    const moverRaidSource = "https://news.blizzard.com/en-us/article/24320506/world-of-warcraft-forever-raids-go-live-december-9";
+    const moverAmmoSource = "https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-december-3-2026/2403040";
+    // Exact output item IDs in the Forever catalog. Add only source-backed context.
+    const moverRecipeEvidence = new Map([
+      [274387, "unlock"], [274388, "unlock"],
+      [13457, "fire"], [6049, "fire"]
+    ]);
+    function moverRecipeUses(crafts, id) {
+      const uses = new Map();
+      for (const craft of crafts) {
+        const qty = (craft.breakdown || []).reduce((sum, reagent) =>
+          Number(reagent.item_id) === id && Number.isFinite(reagent.qty) && reagent.qty > 0
+            ? sum + reagent.qty : sum, 0);
+        const outputId = Number(craft.item_id);
+        if (qty && outputId > 0 && craft.name && !uses.has(outputId)) {
+          uses.set(outputId, {name: craft.name, profession: craft.profession || "", qty,
+            evidence: moverRecipeEvidence.get(outputId)});
+        }
+      }
+      return [...uses.values()].sort((a,b) =>
+        Number(!!b.evidence) - Number(!!a.evidence) || a.name.localeCompare(b.name));
+    }
+
+    function moverDemandMarkup(row, movers) {
+      const uses = moverRecipeUses(allCrafts, Number(row.id));
+      const after = movers.to >= moverRaidLaunch;
+      const nearLaunch = movers.to >= moverRaidLaunch - 7 * 86400 &&
+        movers.from <= moverRaidLaunch + 2 * 86400;
+      const hasEvidence = uses.some(use => use.evidence);
+      const launch = new Date(moverRaidLaunch * 1000).toLocaleString(undefined,
+        {month:"short", day:"numeric", hour:"numeric", minute:"2-digit", timeZoneName:"short"});
+      const list = uses.map(use => {
+        let context = "";
+        if (use.evidence === "unlock") {
+          context = `<br><strong>Recipe unlock:</strong> Blizzard says this ammo is unavailable until the first raids unlock (${launch}). <a href="${moverAmmoSource}">Blizzard hotfix notes</a>`;
+        } else if (use.evidence === "fire") {
+          context = `<br><strong>Raid prep:</strong> This makes a fire protection potion. Blizzard recommends fire resistance for Onyxia. <a href="${moverRaidSource}">Blizzard raid guide</a>`;
+        }
+        return `<li><strong>${escapePriceLabel(use.name)}</strong>${use.profession ? " · " + escapePriceLabel(use.profession) : ""} · ${use.qty.toLocaleString()} per craft${context}</li>`;
+      }).join("");
+      let timing = "";
+      if (hasEvidence && nearLaunch) {
+        const launchRelation = !after ? "before" : movers.from < moverRaidLaunch ? "across" : "shortly after";
+        timing = `<p>The price snapshots are ${launchRelation} the first raid opening (${launch}). <a href="${moverRaidSource}">Official raid schedule</a></p>`;
+      }
+      return `<details class="mover-demand">
+        <summary>Recipe &amp; raid context${uses.length ? ` (${uses.length} ${uses.length === 1 ? "recipe" : "recipes"})` : ""}</summary>
+        ${uses.length ? "<ul>" + list + "</ul>" : "<p>No matching recipes in this export.</p>"}
+        ${timing}
+        <p class="item-meta">${hasEvidence ? "Possible demand clues, not proof of what moved the price." : "No verified recent recipe unlock or raid connection for this item."} Auction listings don’t show completed sales.</p>
+      </details>`;
+    }
+
     function renderDailyMovers(movers) {
       const note = document.getElementById("dailyMoversNote");
       const cards = document.getElementById("dailyMoversCards");
@@ -1472,6 +1531,7 @@
           <span class="panel-label">${title}</span>
           <p><strong>${escapePriceLabel(row.name)}</strong> <span class="${color}">${shownPct.replace("<", "&lt;")}%</span></p>
           <p>${formatCopper(row.before)} → ${formatCopper(row.after)} per item</p>
+          ${moverDemandMarkup(row, movers)}
           <button type="button" class="btn-secondary" data-view-auction="${row.id}">View chart</button>
         </div>`;
       }).join("");
