@@ -7,7 +7,7 @@
   <title>Parabellum AH</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <script src="./market-history.js"></script>
-  <script src="./profession-leveling.js?v=3"></script>
+  <script src="./profession-leveling.js?v=4"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -2140,12 +2140,9 @@
         const target = budgetMode ? 300 : levelingEl("levelingTarget").valueAsNumber;
         const patterns = levelingEl("levelingPatterns").checked;
         const recipes = levelingData.professions[profession];
-        // Always compare the trainer-only route. On some markets it beats a route with patterns.
         const owned = Object.fromEntries(levelingBag);
-        const trainers = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { owned, budgetCopper });
-        const all = patterns ? ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns, owned, budgetCopper }) : trainers;
+        const result = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns, owned, budgetCopper });
         levelingHasPlan = true;
-        const result = all.reached > trainers.reached || (all.reached === trainers.reached && all.cost < trainers.cost) ? all : trainers;
         const source = watchSnapshotPartial ? " The latest snapshot is partial; some AH prices may be older." : "";
         if (budgetMode) {
           const why = result.complete ? "" : result.budgetLimited
@@ -2167,7 +2164,11 @@
           levelingStat("Crafts", `${result.estimated ? "≈" : ""}${result.totalCrafts}`),
           levelingStat("Items to buy", String(result.materials.length)));
         panel.append(totals);
-        if (budgetMode) panel.append(levelingNode("p", "This is an estimate for the route shown. Sale proceeds are not added to your starting budget.", "leveling-note"));
+        panel.append(levelingNode("p", (budgetMode
+          ? "Furthest estimated skill within your budget among the routes compared. Sale proceeds aren’t counted."
+          : result.complete
+            ? "Lowest estimated cost to your target among the routes compared."
+            : "Furthest skill reached among the routes compared; no fully priced plan reached your target."), "leveling-note"));
         if (!result.steps.length) {
           output.append(panel);
           return;
