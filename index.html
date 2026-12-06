@@ -7,7 +7,7 @@
   <title>Parabellum AH</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <script src="./market-history.js"></script>
-  <script src="./profession-leveling.js"></script>
+  <script src="./profession-leveling.js?v=2"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -266,6 +266,16 @@
     .leveling-stat { background:var(--inset); border:1px solid var(--edge); padding:10px 12px; min-width:0; }
     .leveling-stat small { color:var(--muted); display:block; }
     .leveling-stat strong { color:var(--bright); display:block; margin-top:3px; font-size:clamp(.95rem,2.2vw,1.25rem); overflow-wrap:anywhere; }
+    .leveling-resale { margin-top:14px; }
+    .leveling-resale .leveling-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .leveling-resale summary { color:var(--bright); font-weight:700; margin-bottom:6px; }
+    .leveling-list > li.leveling-resale-row { grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)); align-items:center; }
+    .leveling-resale-row .leveling-stat { padding:5px 7px; }
+    .leveling-resale-row .leveling-stat strong { font-size:.85rem; }
+    @media (max-width:520px) {
+      .leveling-list > li.leveling-resale-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .leveling-resale-row .leveling-identity { grid-column:1/-1; }
+    }
     .leveling-columns { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:12px; margin-top:16px; align-items:start; }
     .leveling-group { border:1px solid var(--edge); background:var(--inset); padding:12px; min-width:0; scroll-margin-top:12px; }
     .leveling-group-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
@@ -1910,6 +1920,7 @@
     }
 
     let levelingData = null;
+    let levelingResaleData = {};
     let levelingLoading = null;
     let levelingIcons = {};
     let levelingIconsLoading = null;
@@ -1941,6 +1952,7 @@
       status.textContent = "Loading WoW Forever recipes…";
       levelingLoading = (async () => {
         try {
+          const resaleRequest = fetch("./leveling-resale.json").then(r => r.ok ? r.json() : null).catch(() => null);
           const res = await fetch("./leveling-recipes.json");
           if (!res.ok) throw new Error("Recipe data unavailable");
           levelingData = await res.json();
@@ -1953,6 +1965,7 @@
           refreshLevelingOwnedChoices();
           renderLevelingOwned();
           levelingEl("levelingOwnedSave").disabled = false;
+          levelingResaleData = (await resaleRequest)?.items || {};
           status.textContent = "";
           enableLeveling();
         } catch {
@@ -1996,6 +2009,43 @@
       const stat = levelingNode("div", undefined, "leveling-stat");
       stat.append(levelingNode("small", label), levelingNode("strong", value));
       return stat;
+    }
+
+    function renderLevelingResale(result, name) {
+      const section = levelingNode("div", undefined, "leveling-group leveling-resale");
+      section.append(levelingNode("h4", "Sell what you craft"));
+      if (!result.leftovers.length) {
+        section.append(levelingNode("p", "This route leaves no crafted items to sell.", "leveling-note"));
+        return section;
+      }
+      const vendorFallback = Object.fromEntries([
+        ...allMaterials.filter(row => row.vendor_sell_price > 0).map(row => [row.item_id, row.vendor_sell_price]),
+        ...allCrafts.filter(row => row.vendor_price > 0).map(row => [row.item_id, row.vendor_price]),
+      ]);
+      const quote = ProfessionLeveling.resale(result.leftovers, marketDepth, levelingResaleData, vendorFallback);
+      const money = value => value === null ? "No quote" : formatCopperPlain(value);
+      const totals = levelingNode("div", undefined, "leveling-totals");
+      for (const [label, info] of [["Auction house · if sold", quote.auction], ["Sell to a vendor", quote.vendor]]) {
+        const stat = levelingStat(label, money(info.total));
+        if (info.count !== quote.rows.length) stat.append(levelingNode("small", `${info.count} of ${quote.rows.length} item types priced`));
+        totals.append(stat);
+      }
+      section.append(totals, levelingNode("p", "Only crafted items left over after the route count. Auction totals use the lowest current listing per item, minus the 5% cut, and assume everything listed sells. Unsold deposits and material costs are not deducted. Vendor prices are from game data.", "leveling-note"));
+      const details = levelingNode("details");
+      details.append(levelingNode("summary", `See returns by item (${quote.rows.length})`));
+      const list = levelingNode("ul", undefined, "leveling-list");
+      for (const row of quote.rows.sort((a,b) => name(a.id).localeCompare(name(b.id)))) {
+        const li = levelingNode("li", undefined, "leveling-resale-row");
+        const identity = levelingNode("span", undefined, "leveling-identity");
+        identity.append(levelingIcon("items", row.id), levelingNode("strong", `${row.quantity} × ${name(row.id)}`, "leveling-caption"));
+        const vendor = row.vendor === 0 ? "No payout" : money(row.vendor);
+        li.append(identity, levelingStat("Auction house", row.blocked ? "Not auctionable" : row.auction === null ? "No listing" : money(row.auction)),
+          levelingStat("Vendor", vendor));
+        list.append(li);
+      }
+      details.append(list);
+      section.append(details);
+      return section;
     }
 
     function refreshLevelingOwnedChoices() {
@@ -2086,6 +2136,7 @@
         if (result.estimated) panel.append(levelingNode("p", "Steps marked ≈ can take more or fewer crafts. Craft until the next skill target.", "leveling-note"));
         const steps = levelingNode("ol", undefined, "leveling-list");
         const name = id => levelingData.names[id] || `Item #${id}`;
+        panel.append(renderLevelingResale(result, name));
         const bySpell = new Map(recipes.map(r => [r[0],r]));
         for (const step of result.steps) {
           const recipe = bySpell.get(step.spell);

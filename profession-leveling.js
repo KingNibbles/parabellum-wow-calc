@@ -113,12 +113,33 @@
       skill = best.next;
     }
     const materials = [...bought].map(([id, quantity]) => ({ id, quantity, ...price(depth, vendors, id, quantity) }));
-    return { reached: skill, complete: skill === target, steps, materials, ownedUsed: Object.fromEntries(ownedUsed),
+    const leftovers = [...inventory].flatMap(([id, quantity]) => quantity > 0 ? [{ id, quantity }] : []);
+    return { leftovers, reached: skill, complete: skill === target, steps, materials, ownedUsed: Object.fromEntries(ownedUsed),
       cost: materials.reduce((sum, row) => sum + row.cost, 0),
       totalCrafts: steps.reduce((sum, row) => sum + row.crafts, 0),
       estimated: steps.some(row => row.estimated) };
   }
-  const api = { chance, price, plan };
+  // Compare whole leftover batches against the current competing listing.
+  // AH results are hypothetical sales, not bids or evidence of demand.
+  function resale(leftovers, depth = {}, saleData = {}, vendorFallback = {}) {
+    const rows = leftovers.map(({ id, quantity }) => {
+      const [sell, bonding] = saleData[id] || [];
+      const knownBonding = Number.isInteger(bonding);
+      const blocked = knownBonding && ![0, 2, 3].includes(bonding);
+      const unit = depth[id]?.[0]?.[0];
+      const vendorUnit = Number.isSafeInteger(sell) && sell >= 0 ? sell : vendorFallback[id];
+      const auction = !blocked && Number.isSafeInteger(unit) && unit > 0 ? Math.floor(unit * quantity * 95 / 100) : null;
+      const vendor = Number.isSafeInteger(vendorUnit) && vendorUnit >= 0 ? vendorUnit * quantity : null;
+      return { id, quantity, unit, auction, vendor, blocked };
+    });
+    const summarize = key => {
+      const quoted = rows.filter(row => row[key] !== null);
+      return { total: quoted.length ? quoted.reduce((sum, row) => sum + row[key], 0) : null, count: quoted.length };
+    };
+    return { rows, auction: summarize("auction"), vendor: summarize("vendor") };
+  }
+
+  const api = { chance, price, plan, resale };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ProfessionLeveling = api;
 })(typeof globalThis === "object" ? globalThis : this);
