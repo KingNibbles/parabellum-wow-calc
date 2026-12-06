@@ -252,20 +252,44 @@
     @media (min-width: 850px) { .tab-bar { grid-template-columns:repeat(5,minmax(0,1fr)); } }
     .leveling-section { display:grid; gap:14px; }
     .leveling-panel { background:var(--panel); border:1px solid var(--edge); padding:clamp(16px,3vw,26px); margin-bottom:14px; }
-    .leveling-panel h2,.leveling-panel h3 { margin:6px 0 10px; }
+    .leveling-section > .leveling-panel { border-top:2px solid var(--brass); background:linear-gradient(145deg,#282017,var(--panel) 60%); }
+    .leveling-panel h2,.leveling-panel h3,.leveling-panel h4 { margin:6px 0 10px; }
     .leveling-form { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-top:18px; }
     .leveling-form label { display:grid; gap:5px; color:var(--muted); font-size:.86rem; }
     .leveling-form input[type=number] { width:90px; }
     .leveling-form .leveling-check { display:flex; align-items:center; gap:8px; flex-basis:100%; }
+    .leveling-form button[type=submit] { color:var(--stone); background:var(--brass); border-color:var(--brass); font-weight:750; }
+    .leveling-form button[type=submit]:disabled { opacity:.55; }
     .leveling-note { color:var(--muted); font-size:.85rem; margin:8px 0; }
     .leveling-note a { text-decoration:underline; }
-    .leveling-summary { color:var(--bright); font-size:1.2rem; font-weight:700; }
-    .leveling-results details { margin-top:12px; }
-    .leveling-results summary { color:var(--brass); cursor:pointer; }
-    .leveling-list { padding:0; list-style:none; }
-    .leveling-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; border-top:1px solid var(--edge); padding:9px 0; }
-    .leveling-list li small { grid-column:1/-1; color:var(--muted); }
-    @media (max-width:460px) { .leveling-form label:first-child { flex-basis:100%; } .leveling-form select { width:100%; } }
+    .leveling-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:14px 0; }
+    .leveling-stat { background:var(--inset); border:1px solid var(--edge); padding:10px 12px; min-width:0; }
+    .leveling-stat small { color:var(--muted); display:block; }
+    .leveling-stat strong { color:var(--bright); display:block; margin-top:3px; font-size:clamp(.95rem,2.2vw,1.25rem); overflow-wrap:anywhere; }
+    .leveling-columns { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:12px; margin-top:16px; align-items:start; }
+    .leveling-group { border:1px solid var(--edge); background:var(--inset); padding:12px; min-width:0; scroll-margin-top:12px; }
+    .leveling-group-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+    .leveling-group-heading h4 { color:var(--bright); margin:0; }
+    .leveling-list { padding:0; margin:0; list-style:none; }
+    .leveling-list > li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:6px 10px; border-top:1px solid var(--edge); padding:10px 0; }
+    .leveling-list > li:last-child { padding-bottom:0; }
+    .leveling-list > li > small,.leveling-reagents { grid-column:1/-1; color:var(--muted); }
+    .leveling-identity { display:flex; align-items:center; gap:9px; min-width:0; }
+    .leveling-caption { min-width:0; display:grid; gap:2px; overflow-wrap:anywhere; }
+    .leveling-caption small { color:var(--muted); }
+    .leveling-caption > strong { font-size:.92rem; }
+    .leveling-cost { text-align:right; white-space:nowrap; color:var(--bright); font-size:.85rem; font-variant-numeric:tabular-nums; }
+    .leveling-icon { display:inline-grid; place-items:center; flex:none; width:34px; height:34px; overflow:hidden; border:1px solid var(--edge); border-radius:6px; background:#251e16; color:var(--brass); position:relative; }
+    .leveling-icon::before { content:"◆"; font-size:11px; }
+    .leveling-icon img { width:100%; height:100%; display:block; position:absolute; inset:0; object-fit:cover; }
+    .leveling-reagents { display:flex; flex-wrap:wrap; gap:4px; }
+    .leveling-reagent { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--edge); border-radius:4px; padding:3px 6px 3px 3px; font-size:.75rem; }
+    .leveling-reagent .leveling-icon { width:18px; height:18px; border-radius:3px; }
+    .leveling-material { padding:0; background:none; border:0; color:inherit; text-align:left; cursor:pointer; }
+    .leveling-material:hover .leveling-caption > strong { text-decoration:underline; }
+    .leveling-estimate { color:var(--brass); }
+    @media (max-width:760px) { .leveling-columns { grid-template-columns:minmax(0,1fr); } }
+    @media (max-width:460px) { .leveling-form label:first-child { flex-basis:100%; } .leveling-form select { width:100%; } .leveling-stat { padding:8px 6px; } }
   </style>
 </head>
 <body>
@@ -1865,6 +1889,8 @@
 
     let levelingData = null;
     let levelingLoading = null;
+    let levelingIcons = {};
+    let levelingIconsLoading = null;
     const levelingEl = id => document.getElementById(id);
 
     function enableLeveling() {
@@ -1873,6 +1899,12 @@
 
     async function initLeveling() {
       if (levelingData || levelingLoading) return;
+      if (!levelingIconsLoading) {
+        levelingIconsLoading = fetch("./leveling-icons.json").then(r => r.ok ? r.json() : {}).then(icons => {
+          levelingIcons = icons || {};
+          document.querySelectorAll("#levelingResults .leveling-icon[data-icon-key]").forEach(addLevelingImage);
+        }).catch(() => {});
+      }
       const status = levelingEl("levelingStatus");
       status.textContent = "Loading WoW Forever recipes…";
       levelingLoading = (async () => {
@@ -1902,6 +1934,34 @@
       return node;
     }
 
+    function addLevelingImage(frame) {
+      const icon = levelingIcons[frame.dataset.iconKind]?.[frame.dataset.iconKey];
+      if (!/^[a-z0-9_-]+$/.test(icon || "") || frame.querySelector("img")) return;
+      const img = levelingNode("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", () => img.remove(), { once: true });
+      img.src = `https://render.worldofwarcraft.com/us/icons/56/${icon}.jpg`;
+      frame.append(img);
+    }
+
+    function levelingIcon(kind, id) {
+      const frame = levelingNode("span", undefined, "leveling-icon");
+      frame.setAttribute("aria-hidden", "true");
+      frame.dataset.iconKind = kind;
+      frame.dataset.iconKey = String(id);
+      addLevelingImage(frame);
+      return frame;
+    }
+
+    function levelingStat(label, value) {
+      const stat = levelingNode("div", undefined, "leveling-stat");
+      stat.append(levelingNode("small", label), levelingNode("strong", value));
+      return stat;
+    }
+
     levelingEl("levelingForm").addEventListener("submit", e => {
       e.preventDefault();
       const status = levelingEl("levelingStatus");
@@ -1922,34 +1982,63 @@
         if (!result.steps.length) return;
         const panel = levelingNode("div", undefined, "leveling-panel leveling-results");
         panel.append(levelingNode("h3", `${profession}: ${start} → ${result.reached}`));
-        panel.append(levelingNode("p", `${formatCopperPlain(result.cost)} ${result.complete ? "estimated total" : "estimated partial cost"} · ${result.estimated ? "≈" : ""}${result.totalCrafts} crafts`, "leveling-summary"));
-        if (result.estimated) panel.append(levelingNode("p", "Steps marked ≈ use estimated skill-up chances. Craft until the next skill target, not until the listed quantity runs out. You may need extra materials or finish early.", "leveling-note"));
+        const totals = levelingNode("div", undefined, "leveling-totals");
+        totals.append(levelingStat(result.complete ? "Estimated cost" : "Partial cost", formatCopperPlain(result.cost)),
+          levelingStat("Crafts", `${result.estimated ? "≈" : ""}${result.totalCrafts}`),
+          levelingStat("Shopping items", String(result.materials.length)));
+        panel.append(totals);
+        if (result.estimated) panel.append(levelingNode("p", "Steps marked ≈ can take more or fewer crafts. Craft until the next skill target.", "leveling-note"));
         const steps = levelingNode("ol", undefined, "leveling-list");
         const name = id => levelingData.names[id] || `Item #${id}`;
         const bySpell = new Map(recipes.map(r => [r[0],r]));
         for (const step of result.steps) {
+          const recipe = bySpell.get(step.spell);
           const li = levelingNode("li");
-          li.append(levelingNode("span", `${step.from} → ${step.to} · ${step.name} × ${step.estimated ? "≈" : ""}${step.crafts}`), levelingNode("strong", formatCopperPlain(step.cost)));
-          const reagents = bySpell.get(step.spell)[8].map(([id, qty]) => `${qty} × ${name(id)}`).join(", ");
-          li.append(levelingNode("small", `Per craft: ${reagents}`));
+          const identity = levelingNode("span", undefined, "leveling-identity");
+          const caption = levelingNode("span", undefined, "leveling-caption");
+          const range = levelingNode("small", `Skill ${step.from} → ${step.to} · ${step.estimated ? "≈" : ""}${step.crafts} crafts`,
+            step.estimated ? "leveling-estimate" : undefined);
+          caption.append(levelingNode("strong", step.name), range);
+          identity.append(recipe[6] ? levelingIcon("items", recipe[6]) : levelingIcon("spells", step.spell), caption);
+          li.append(identity, levelingNode("strong", formatCopperPlain(step.cost), "leveling-cost"));
+          const reagents = levelingNode("div", undefined, "leveling-reagents");
+          reagents.setAttribute("aria-label", "Materials per craft");
+          for (const [id, qty] of recipe[8]) {
+            const chip = levelingNode("span", undefined, "leveling-reagent");
+            chip.append(levelingIcon("items", id), levelingNode("span", `${qty} × ${name(id)}`));
+            reagents.append(chip);
+          }
+          li.append(reagents);
           if (step.pattern) li.append(levelingNode("small", `Learn first: ${name(step.pattern)} (included in shopping list)`));
           if (step.checkTrainer) li.append(levelingNode("small", "Check this trainer recipe in-game; its learn source isn’t confirmed for Forever."));
           steps.append(li);
         }
-        const shopping = levelingNode("div");
-        shopping.append(levelingNode("h3", "Shopping list"));
+        const columns = levelingNode("div", undefined, "leveling-columns");
+        const route = levelingNode("div", undefined, "leveling-group");
+        const routeHeading = levelingNode("div", undefined, "leveling-group-heading");
+        const shoppingJump = levelingNode("a", "Jump to shopping list");
+        shoppingJump.href = "#leveling-shopping";
+        routeHeading.append(levelingNode("h4", "Craft in this order"), shoppingJump);
+        route.append(routeHeading, steps);
+        const shopping = levelingNode("div", undefined, "leveling-group");
+        shopping.id = "leveling-shopping";
+        const shoppingHeading = levelingNode("div", undefined, "leveling-group-heading");
         const items = levelingNode("ul", undefined, "leveling-list");
         const copy = levelingNode("button", "Copy shopping list", "btn-secondary");
         copy.type = "button";
+        shoppingHeading.append(levelingNode("h4", "Shopping list"), copy);
         const lines = [`${profession} ${start} → ${result.reached} · ${formatCopperPlain(result.cost)} estimated`];
         const bills = [...result.materials].sort((a,b) => name(a.id).localeCompare(name(b.id)));
         for (const item of bills) {
           const sources = [item.ah && `${item.ah} AH`, item.vendor && `${item.vendor} vendor`].filter(Boolean).join(" · ");
           const li = levelingNode("li");
-          const link = levelingNode("button", `${item.quantity} × ${name(item.id)}`, "btn-secondary");
+          const link = levelingNode("button", undefined, "leveling-identity leveling-material");
           link.type = "button";
           link.addEventListener("click", () => openAuctionChart(item.id));
-          li.append(link, levelingNode("strong", formatCopperPlain(item.cost)), levelingNode("small", sources));
+          const caption = levelingNode("span", undefined, "leveling-caption");
+          caption.append(levelingNode("strong", `${item.quantity} × ${name(item.id)}`), levelingNode("small", sources));
+          link.append(levelingIcon("items", item.id), caption);
+          li.append(link, levelingNode("strong", formatCopperPlain(item.cost), "leveling-cost"));
           items.append(li);
           lines.push(`${item.quantity} × ${name(item.id)} (${sources}): ${formatCopperPlain(item.cost)}`);
         }
@@ -1957,8 +2046,9 @@
           try { await navigator.clipboard.writeText(lines.join("\n")); copy.textContent = "Copied"; }
           catch { copy.textContent = "Couldn’t copy"; }
         });
-        shopping.append(copy, items);
-        panel.append(levelingNode("h3", "Craft in this order"),steps,shopping);
+        shopping.append(shoppingHeading, items);
+        columns.append(route, shopping);
+        panel.append(columns);
         output.append(panel);
       } catch (err) {
         status.textContent = err instanceof RangeError ? err.message : "Couldn’t build a plan. Try reloading the page.";
