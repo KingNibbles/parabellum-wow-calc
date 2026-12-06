@@ -305,7 +305,15 @@
     .leveling-owned summary { color:var(--bright); cursor:pointer; font-weight:700; }
     .leveling-owned-fields { display:flex; align-items:end; gap:8px; flex-wrap:wrap; }
     .leveling-owned-fields label { display:grid; gap:4px; color:var(--muted); font-size:.85rem; min-width:0; }
-    .leveling-owned-fields label:first-child { flex:1 1 200px; }
+    .leveling-owned-picker { position:relative; flex:1 1 200px; min-width:0; display:grid; gap:4px; }
+    .leveling-owned-picker input { width:100%; min-width:0; }
+    .leveling-owned-popup { position:absolute; top:100%; left:0; right:0; z-index:5; background:var(--inset); border:1px solid var(--brass); box-shadow:0 8px 20px #0008; }
+    .leveling-owned-popup[hidden] { display:none; }
+    .leveling-owned-options { list-style:none; margin:0; padding:4px; max-height:230px; overflow:auto; }
+    .leveling-owned-option { padding:8px; cursor:pointer; overflow-wrap:anywhere; }
+    .leveling-owned-option:hover,.leveling-owned-option[aria-selected="true"] { background:var(--panel); color:var(--bright); outline:1px solid var(--brass); outline-offset:-1px; }
+    .leveling-owned-match-note { margin:0; padding:4px 12px 8px; color:var(--muted); font-size:.8rem; }
+    .leveling-owned-match-note:empty { display:none; }
     .leveling-owned-fields input[type=number] { width:92px; }
     .leveling-owned-entry { margin-top:10px; display:flex; flex-wrap:wrap; gap:5px; }
     .leveling-owned-entry button { font-size:.82rem; }
@@ -652,7 +660,16 @@
           <summary id="levelingOwnedHeading">Materials I already own</summary>
           <p class="leveling-note">Saved in this browser. These counts are separate from the Crafting queue.</p>
           <form id="levelingOwnedForm" class="leveling-owned-fields">
-            <label>Material or pattern <select id="levelingOwnedItem" required></select></label>
+            <div class="leveling-owned-picker">
+              <label for="levelingOwnedItem">Material or pattern</label>
+              <input id="levelingOwnedItem" type="search" role="combobox" aria-autocomplete="list"
+                aria-expanded="false" aria-controls="levelingOwnedOptions" autocomplete="off"
+                placeholder="Search materials or patterns…" required disabled>
+              <div class="leveling-owned-popup" id="levelingOwnedPopup" hidden>
+                <ul id="levelingOwnedOptions" class="leveling-owned-options" role="listbox" aria-label="Matching materials and patterns"></ul>
+                <p id="levelingOwnedMatchNote" class="leveling-owned-match-note" role="status"></p>
+              </div>
+            </div>
             <label>Owned quantity <input id="levelingOwnedQty" type="number" min="0" max="1000000" step="1" required placeholder="0"></label>
             <button class="btn-secondary" id="levelingOwnedSave" type="submit" disabled>Save count</button>
           </form>
@@ -1969,7 +1986,7 @@
           select.addEventListener("change", refreshLevelingOwnedChoices);
           refreshLevelingOwnedChoices();
           renderLevelingOwned();
-          levelingEl("levelingOwnedSave").disabled = false;
+          levelingEl("levelingOwnedItem").disabled = false;
           levelingResaleData = (await resaleRequest)?.items || {};
           status.textContent = "";
           enableLeveling();
@@ -2054,32 +2071,80 @@
       return section;
     }
 
+    let levelingOwnedChoices = [], levelingOwnedMatches = [], levelingOwnedActive = -1, levelingOwnedId = 0;
+    const LEVELING_MATCH_LIMIT = 12;
+
     function refreshLevelingOwnedChoices() {
-      const select = levelingEl("levelingOwnedItem");
-      const old = select.value;
       const rows = levelingData.professions[levelingEl("levelingProfession").value] || [];
-      const items = new Set([...levelingBag.keys()]);
+      const items = new Set(levelingBag.keys());
       for (const row of rows) {
         for (const [id] of row[8]) items.add(id);
         if (row[9]) items.add(row[9]);
       }
-      const name = id => levelingData.names[id] || `Item #${id}`;
-      select.replaceChildren();
-      for (const id of [...items].sort((a,b)=>name(a).localeCompare(name(b)))) select.add(new Option(name(id),String(id)));
-      if (items.has(Number(old))) select.value = old;
-      showLevelingOwnedQty();
+      const counts = new Map();
+      const named = [...items].map(id => ({ id, name: levelingData.names[id] || `Item #${id}` }));
+      for (const {name} of named) counts.set(name, (counts.get(name) || 0) + 1);
+      levelingOwnedChoices = named.map(({id,name}) => ({
+        id, label: counts.get(name) > 1 ? `${name} (#${id})` : name, key: name.toLowerCase()
+      })).sort((a,b) => a.label.localeCompare(b.label) || a.id - b.id);
+      chooseLevelingOwned(levelingOwnedChoices.find(row => row.id === levelingOwnedId));
     }
 
-    function showLevelingOwnedQty() {
-      const id = Number(levelingEl("levelingOwnedItem").value);
-      levelingEl("levelingOwnedQty").value = String(levelingBag.get(id) || 0);
+    function closeLevelingOwnedMatches() {
+      const search = levelingEl("levelingOwnedItem");
+      search.setAttribute("aria-expanded", "false");
+      search.removeAttribute("aria-activedescendant");
+      levelingEl("levelingOwnedPopup").hidden = true;
+      levelingOwnedActive = -1;
+    }
+
+    function chooseLevelingOwned(row) {
+      levelingOwnedId = row?.id || 0;
+      levelingEl("levelingOwnedItem").value = row?.label || "";
+      levelingEl("levelingOwnedQty").value = row ? String(levelingBag.get(row.id) || 0) : "";
+      levelingEl("levelingOwnedSave").disabled = !row;
+      levelingEl("levelingOwnedStatus").textContent = "";
+      closeLevelingOwnedMatches();
+    }
+
+    function renderLevelingOwnedMatches() {
+      const search = levelingEl("levelingOwnedItem");
+      const query = search.value.trim().toLowerCase();
+      const words = query.split(/\s+/);
+      const matches = levelingOwnedChoices.filter(({id, key, label}) =>
+        (query === String(id) || query === `#${id}` || label.toLowerCase() === query ||
+          words.every(word => key.includes(word))));
+      const ranked = matches.filter(row => row.key.startsWith(query))
+        .concat(matches.filter(row => !row.key.startsWith(query)));
+      levelingOwnedMatches = ranked.slice(0, LEVELING_MATCH_LIMIT);
+      const options = levelingEl("levelingOwnedOptions");
+      options.replaceChildren();
+      levelingOwnedActive = -1;
+      search.removeAttribute("aria-activedescendant");
+      levelingOwnedMatches.forEach((row, index) => {
+        const option = levelingNode("li", row.label, "leveling-owned-option");
+        option.id = `leveling-owned-option-${index}`;
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
+        option.addEventListener("mousedown", event => event.preventDefault());
+        option.addEventListener("click", () => {
+          chooseLevelingOwned(row);
+          levelingEl("levelingOwnedQty").focus();
+          levelingEl("levelingOwnedQty").select();
+        });
+        options.append(option);
+      });
+      levelingEl("levelingOwnedMatchNote").textContent = !matches.length ? "No matching materials."
+        : matches.length > LEVELING_MATCH_LIMIT ? `Showing ${LEVELING_MATCH_LIMIT} of ${matches.length}. Type more to narrow the results.` : "";
+      levelingEl("levelingOwnedPopup").hidden = false;
+      search.setAttribute("aria-expanded", levelingOwnedMatches.length ? "true" : "false");
     }
 
     function editLevelingOwned(id) {
-      const select = levelingEl("levelingOwnedItem");
+      const row = levelingOwnedChoices.find(choice => choice.id === id);
+      if (!row) return;
       levelingEl("levelingOwned").open = true;
-      select.value = String(id);
-      showLevelingOwnedQty();
+      chooseLevelingOwned(row);
       const input = levelingEl("levelingOwnedQty");
       input.focus();
       input.select();
@@ -2097,10 +2162,54 @@
       }
     }
 
-    levelingEl("levelingOwnedItem").addEventListener("change", showLevelingOwnedQty);
+    const levelingOwnedSearch = levelingEl("levelingOwnedItem");
+    levelingOwnedSearch.addEventListener("focus", renderLevelingOwnedMatches);
+    levelingOwnedSearch.addEventListener("click", () => {
+      if (levelingEl("levelingOwnedPopup").hidden) renderLevelingOwnedMatches();
+    });
+    levelingOwnedSearch.addEventListener("blur", closeLevelingOwnedMatches);
+    levelingOwnedSearch.addEventListener("input", () => {
+      levelingOwnedId = 0;
+      levelingEl("levelingOwnedQty").value = "";
+      levelingEl("levelingOwnedSave").disabled = true;
+      levelingEl("levelingOwnedStatus").textContent = "";
+      renderLevelingOwnedMatches();
+    });
+    levelingOwnedSearch.addEventListener("keydown", event => {
+      const popup = levelingEl("levelingOwnedPopup");
+      if (event.isComposing) return;
+      if (event.key === "Escape" && !popup.hidden) {
+        event.preventDefault();
+        closeLevelingOwnedMatches();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (popup.hidden) renderLevelingOwnedMatches();
+        if (!levelingOwnedMatches.length) return;
+        const last = levelingOwnedMatches.length - 1;
+        levelingOwnedActive = event.key === "ArrowDown"
+          ? Math.min(last, levelingOwnedActive + 1)
+          : levelingOwnedActive < 0 ? last : Math.max(0, levelingOwnedActive - 1);
+        const options = levelingEl("levelingOwnedOptions").children;
+        Array.from(options).forEach((option, index) =>
+          option.setAttribute("aria-selected", String(index === levelingOwnedActive)));
+        const active = options[levelingOwnedActive];
+        levelingOwnedSearch.setAttribute("aria-activedescendant", active.id);
+        active.scrollIntoView({block:"nearest"});
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const row = !popup.hidden && levelingOwnedMatches[levelingOwnedActive >= 0 ? levelingOwnedActive : levelingOwnedMatches.length === 1 ? 0 : -1];
+        if (row) {
+          chooseLevelingOwned(row);
+          const input = levelingEl("levelingOwnedQty");
+          input.focus();
+          input.select();
+        } else if (levelingOwnedId) levelingEl("levelingOwnedQty").focus();
+        else if (popup.hidden) renderLevelingOwnedMatches();
+      }
+    });
     levelingEl("levelingOwnedForm").addEventListener("submit", e => {
       e.preventDefault();
-      const id=Number(levelingEl("levelingOwnedItem").value), qty=levelingEl("levelingOwnedQty").valueAsNumber;
+      const id=levelingOwnedId, qty=levelingEl("levelingOwnedQty").valueAsNumber;
       if (!Number.isSafeInteger(id)||id<1||!Number.isInteger(qty)||qty<0||qty>1000000) return;
       if (qty) levelingBag.set(id,qty); else levelingBag.delete(id);
       const status = levelingEl("levelingOwnedStatus");
