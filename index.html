@@ -318,7 +318,13 @@
     .leveling-owned-entry { margin-top:10px; display:flex; flex-wrap:wrap; gap:5px; }
     .leveling-owned-entry button { font-size:.82rem; }
     .leveling-owned-count { color:var(--jade); }
-    .leveling-shopping-edit { justify-self:start; grid-column:1/-1; font-size:.76rem; padding:3px 7px; }
+    .leveling-shopping-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+    .leveling-shopping-edit { font-size:.76rem; padding:3px 7px; }
+    .leveling-shopping-check { display:inline-flex; align-items:center; gap:5px; font-size:.8rem; cursor:pointer; min-height:32px; }
+    .leveling-shopping-check input { accent-color:var(--jade); width:16px; height:16px; }
+    .leveling-list > li[data-covered="true"] .leveling-shopping-check { color:var(--jade); }
+    .leveling-list > li[data-covered="true"] .leveling-cost { color:var(--muted); text-decoration:line-through; }
+    .leveling-shopping-remaining { color:var(--bright); margin:6px 0 0; font-size:.87rem; }
     .leveling-owned-fields input:focus-visible,.leveling-owned-fields select:focus-visible { outline:2px solid var(--brass); }
     @media (max-width:760px) { .leveling-columns { grid-template-columns:minmax(0,1fr); } }
     @media (max-width:460px) { .leveling-form label:first-child { flex-basis:100%; } .leveling-form select { width:100%; } .leveling-stat { padding:8px 6px; } }
@@ -1949,6 +1955,8 @@
     const LEVELING_OWNED_KEY = "parabellum-leveling-owned-v1";
     let levelingHasPlan = false;
     const levelingBag = new Map();
+    let levelingChecklistPlan = "";
+    const levelingChecked = new Map();
     try {
       const saved = JSON.parse(localStorage.getItem(LEVELING_OWNED_KEY) || "{}");
       for (const [id, qty] of Object.entries(saved || {})) {
@@ -2252,6 +2260,11 @@
         const owned = Object.fromEntries(levelingBag);
         const result = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns, owned, budgetCopper });
         levelingHasPlan = true;
+        const planKey = JSON.stringify([profession, start, target, patterns, budgetCopper]);
+        if (planKey !== levelingChecklistPlan) {
+          levelingChecklistPlan = planKey;
+          levelingChecked.clear();
+        }
         const source = watchSnapshotPartial ? " The latest snapshot is partial; some AH prices may be older." : "";
         if (budgetMode) {
           const why = result.complete ? "" : result.budgetLimited
@@ -2323,14 +2336,16 @@
         const copy = levelingNode("button", "Copy shopping list", "btn-secondary");
         copy.type = "button";
         shoppingHeading.append(levelingNode("h4", "Shopping list"), copy);
-        shopping.append(shoppingHeading);
-        const lines = [`${profession} ${start} → ${result.reached} · ${formatCopperPlain(result.cost)} estimated`];
+        const leftToBuy = levelingNode("p", undefined, "leveling-shopping-remaining");
+        leftToBuy.setAttribute("role", "status");
+        shopping.append(shoppingHeading, leftToBuy, levelingNode("p",
+          "Check off the full amount you have. For partial amounts, edit your owned count. Checkmarks only affect this list.",
+          "leveling-note"));
+        const supplies = [];
         const purchases = new Map(result.materials.map(item=>[item.id,item]));
         const bagIDs = Object.keys(result.ownedUsed).map(Number);
         const bills = [...new Set([...purchases.keys(),...bagIDs])].map(id=>
           purchases.get(id) || {id,quantity:0,cost:0,ah:0,vendor:0}).sort((a,b)=>name(a.id).localeCompare(name(b.id)));
-        copy.disabled = !result.materials.length;
-        if (!result.materials.length) shopping.append(levelingNode("p","Nothing to buy for this plan.","leveling-note"));
         for (const item of bills) {
           const sources = [item.ah && `${item.ah} AH`, item.vendor && `${item.vendor} vendor`].filter(Boolean).join(" · ");
           const li = levelingNode("li");
@@ -2340,8 +2355,8 @@
           const caption = levelingNode("span", undefined, "leveling-caption");
           const ownedUsed = result.ownedUsed[item.id] || 0;
           const ownedQty = levelingBag.get(item.id) || 0;
-          caption.append(levelingNode("strong", name(item.id)),
-            levelingNode("small", `${item.quantity} to buy${sources ? ` · ${sources}` : ""}`));
+          const quantityLine = levelingNode("small");
+          caption.append(levelingNode("strong", name(item.id)), quantityLine);
           if (ownedUsed) caption.append(levelingNode("small", `${ownedUsed} from your ${ownedQty} owned`, "leveling-owned-count"));
           link.append(levelingIcon("items", item.id), caption);
           li.append(link, levelingNode("strong", formatCopperPlain(item.cost), "leveling-cost"));
@@ -2349,11 +2364,52 @@
           editOwned.type="button";
           editOwned.setAttribute("aria-label",`Edit owned count for ${name(item.id)}`);
           editOwned.addEventListener("click",()=>editLevelingOwned(item.id));
-          li.append(editOwned);
+          const actions = levelingNode("div", undefined, "leveling-shopping-actions");
+          const checkLabel = levelingNode("label", undefined, "leveling-shopping-check");
+          const check = levelingNode("input");
+          check.type = "checkbox";
+          const matched = levelingChecked.get(item.id) === item.quantity;
+          if (!matched) levelingChecked.delete(item.id);
+          check.checked = !item.quantity || matched;
+          check.disabled = !item.quantity;
+          check.setAttribute("aria-label", item.quantity ? `I have all ${item.quantity} × ${name(item.id)}` : `${name(item.id)} already covered by owned stock`);
+          checkLabel.append(check, levelingNode("span", item.quantity ? `I have all ${item.quantity}` : "Already covered"));
+          actions.append(editOwned, checkLabel);
+          li.append(actions);
           items.append(li);
-          if (item.quantity) lines.push(`${item.quantity} × ${name(item.id)} (${sources}): ${formatCopperPlain(item.cost)}`);
+          const needed = `${item.quantity} to buy${sources ? ` · ${sources}` : ""}`;
+          const refreshRow = () => {
+            li.dataset.covered = String(check.checked);
+            quantityLine.textContent = check.checked
+              ? item.quantity ? `${item.quantity} checked off` : "Nothing to buy"
+              : needed;
+          };
+          check.addEventListener("change", () => {
+            if (check.checked) levelingChecked.set(item.id, item.quantity);
+            else levelingChecked.delete(item.id);
+            refreshRow();
+            refreshShopping();
+          });
+          refreshRow();
+          if (item.quantity) supplies.push({
+            check, cost:item.cost, line:`${item.quantity} × ${name(item.id)} (${sources}): ${formatCopperPlain(item.cost)}`
+          });
         }
+        const remaining = () => supplies.filter(row => !row.check.checked);
+        const total = rows => rows.reduce((sum,row) => sum + row.cost, 0);
+        function refreshShopping() {
+          const rows = remaining();
+          copy.disabled = !rows.length;
+          copy.textContent = "Copy shopping list";
+          leftToBuy.textContent = rows.length
+            ? `Left to buy: ${rows.length} ${rows.length === 1 ? "material" : "materials"} · ${formatCopperPlain(total(rows))} estimated`
+            : "Nothing left to buy.";
+        }
+        refreshShopping();
         copy.addEventListener("click", async () => {
+          const rows = remaining();
+          if (!rows.length) return;
+          const lines = [`${profession} ${start} → ${result.reached} · ${formatCopperPlain(total(rows))} left to buy`, ...rows.map(row=>row.line)];
           try { await navigator.clipboard.writeText(lines.join("\n")); copy.textContent = "Copied"; }
           catch { copy.textContent = "Couldn’t copy"; }
         });
