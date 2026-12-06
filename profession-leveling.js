@@ -24,6 +24,11 @@
       throw new RangeError("Enter two whole skill levels from 1 to 300, with the target above your current skill.");
     }
     const bought = new Map(), inventory = new Map(), learned = new Set(), steps = [];
+    const ownedRemaining = new Map(), ownedUsed = new Map();
+    for (const [id, qty] of Object.entries(options.owned || {})) {
+      const item = Number(id);
+      if (Number.isSafeInteger(item) && item > 0 && Number.isSafeInteger(qty) && qty > 0) ownedRemaining.set(item, qty);
+    }
     let skill = start;
     const buy = (id, qty) => {
       const old = bought.get(id) || 0;
@@ -37,7 +42,7 @@
       if (pattern) additions.set(pattern, (additions.get(pattern) || 0) + 1);
       let cost = 0;
       for (const [item, count] of additions) {
-        const extra = buy(item, Math.max(0, count - (inventory.get(item) || 0)));
+        const extra = buy(item, Math.max(0, count - (inventory.get(item) || 0) - (ownedRemaining.get(item) || 0)));
         if (extra === null) return null;
         cost += extra;
       }
@@ -73,7 +78,7 @@
           next = Math.min(target, next + points);
         }
         if (!actual) continue;
-        const patternCost = getPattern ? buy(getPattern, 1) : 0;
+        const patternCost = getPattern && !(ownedRemaining.get(getPattern) || inventory.get(getPattern)) ? buy(getPattern, 1) : 0;
         if (patternCost === null) continue;
         const rank = Math.max(0, actual.cost - patternCost) / (next - skill)
           + patternCost / Math.max(1, Math.min(gray, target) - skill);
@@ -86,7 +91,13 @@
       for (const [item, count] of best.actual.additions) {
         const reuse = Math.min(count, inventory.get(item) || 0);
         if (reuse) inventory.set(item, inventory.get(item) - reuse);
-        if (count > reuse) bought.set(item, (bought.get(item) || 0) + count - reuse);
+        const fromBag = Math.min(count - reuse, ownedRemaining.get(item) || 0);
+        if (fromBag) {
+          ownedRemaining.set(item, ownedRemaining.get(item) - fromBag);
+          ownedUsed.set(item, (ownedUsed.get(item) || 0) + fromBag);
+        }
+        const toBuy = count - reuse - fromBag;
+        if (toBuy) bought.set(item, (bought.get(item) || 0) + toBuy);
       }
       if (best.getPattern) learned.add(best.spell);
       if (best.output) inventory.set(best.output, (inventory.get(best.output) || 0) + best.yieldQty * best.additional);
@@ -102,7 +113,7 @@
       skill = best.next;
     }
     const materials = [...bought].map(([id, quantity]) => ({ id, quantity, ...price(depth, vendors, id, quantity) }));
-    return { reached: skill, complete: skill === target, steps, materials,
+    return { reached: skill, complete: skill === target, steps, materials, ownedUsed: Object.fromEntries(ownedUsed),
       cost: materials.reduce((sum, row) => sum + row.cost, 0),
       totalCrafts: steps.reduce((sum, row) => sum + row.crafts, 0),
       estimated: steps.some(row => row.estimated) };
