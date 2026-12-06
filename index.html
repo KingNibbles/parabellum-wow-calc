@@ -1952,7 +1952,7 @@
       status.textContent = "Loading WoW Forever recipes…";
       levelingLoading = (async () => {
         try {
-          const resaleRequest = fetch("./leveling-resale.json").then(r => r.ok ? r.json() : null).catch(() => null);
+          const resaleRequest = fetch("./leveling-resale.json?v=2").then(r => r.ok ? r.json() : null).catch(() => null);
           const res = await fetch("./leveling-recipes.json");
           if (!res.ok) throw new Error("Recipe data unavailable");
           levelingData = await res.json();
@@ -2034,10 +2034,11 @@
       const details = levelingNode("details");
       details.append(levelingNode("summary", `See returns by item (${quote.rows.length})`));
       const list = levelingNode("ul", undefined, "leveling-list");
-      for (const row of quote.rows.sort((a,b) => name(a.id).localeCompare(name(b.id)))) {
+      const itemName = id => levelingResaleData[id]?.[2] || auctionById.get(String(id))?.name || name(id);
+      for (const row of quote.rows.sort((a,b) => itemName(a.id).localeCompare(itemName(b.id)))) {
         const li = levelingNode("li", undefined, "leveling-resale-row");
         const identity = levelingNode("span", undefined, "leveling-identity");
-        identity.append(levelingIcon("items", row.id), levelingNode("strong", `${row.quantity} × ${name(row.id)}`, "leveling-caption"));
+        identity.append(levelingIcon("items", row.id), levelingNode("strong", `${row.quantity} × ${itemName(row.id)}`, "leveling-caption"));
         const vendor = row.vendor === 0 ? "No payout" : money(row.vendor);
         li.append(identity, levelingStat("Auction house", row.blocked ? "Not auctionable" : row.auction === null ? "No listing" : money(row.auction)),
           levelingStat("Vendor", vendor));
