@@ -23,6 +23,11 @@
     if (![start, target].every(Number.isInteger) || start < 1 || target > 300 || start >= target) {
       throw new RangeError("Enter two whole skill levels from 1 to 300, with the target above your current skill.");
     }
+    const budget = options.budgetCopper;
+    if (budget !== undefined && (!Number.isSafeInteger(budget) || budget < 0)) {
+      throw new RangeError("The gold budget must be zero or more.");
+    }
+    let spent = 0, budgetLimited = false;
     const bought = new Map(), inventory = new Map(), learned = new Set(), steps = [];
     const ownedRemaining = new Map(), ownedUsed = new Map();
     for (const [id, qty] of Object.entries(options.owned || {})) {
@@ -51,7 +56,7 @@
     // When the current plan hits short supply, try buying fewer up front rather than
     // treating the last low-price listing as available to every step.
     for (; skill < target;) {
-      let best = null;
+      let best = null, blockedByBudget = false;
       const previous = steps.at(-1);
       for (const [spell, name, learn, yellow, gray, points, output, yieldQty, reagents, pattern, checkTrainer] of rows) {
         if (skill < learn || (pattern && !options.patterns) || (checkTrainer && options.strict)) continue;
@@ -62,7 +67,7 @@
         let next = skill, expected = continuation ? previous.expected : 0, estimated = false;
         let crafts = continuation ? previous.crafts : 0, additional = 0, actual = null;
         // Compare short batches instead of switching recipes every skill point.
-        // Reduce the batch when stock will not cover it.
+        // Reduce the batch when stock or the remaining budget will not cover it.
         while (next < target && next < gray && next - skill < 5) {
           const probability = chance(next, yellow, gray);
           const trial = expected + 1 / probability;
@@ -70,6 +75,10 @@
           const trialAdditional = trialCrafts - (continuation ? previous.crafts : 0);
           const quote = basket(reagents, trialAdditional, getPattern);
           if (!quote) break;
+          if (budget !== undefined && quote.cost > budget - spent) {
+            blockedByBudget = true;
+            break;
+          }
           expected = trial;
           crafts = trialCrafts;
           additional = trialAdditional;
@@ -87,7 +96,11 @@
             checkTrainer, output, yieldQty, continuation, rank, estimated };
         }
       }
-      if (!best) break;
+      if (!best) {
+        budgetLimited = blockedByBudget;
+        break;
+      }
+      spent += best.actual.cost;
       for (const [item, count] of best.actual.additions) {
         const reuse = Math.min(count, inventory.get(item) || 0);
         if (reuse) inventory.set(item, inventory.get(item) - reuse);
@@ -114,7 +127,7 @@
     }
     const materials = [...bought].map(([id, quantity]) => ({ id, quantity, ...price(depth, vendors, id, quantity) }));
     const leftovers = [...inventory].flatMap(([id, quantity]) => quantity > 0 ? [{ id, quantity }] : []);
-    return { leftovers, reached: skill, complete: skill === target, steps, materials, ownedUsed: Object.fromEntries(ownedUsed),
+    return { leftovers, budgetLimited, reached: skill, complete: skill === target, steps, materials, ownedUsed: Object.fromEntries(ownedUsed),
       cost: materials.reduce((sum, row) => sum + row.cost, 0),
       totalCrafts: steps.reduce((sum, row) => sum + row.crafts, 0),
       estimated: steps.some(row => row.estimated) };

@@ -7,7 +7,7 @@
   <title>Parabellum AH</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <script src="./market-history.js"></script>
-  <script src="./profession-leveling.js?v=2"></script>
+  <script src="./profession-leveling.js?v=3"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -257,6 +257,9 @@
     .leveling-form { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-top:18px; }
     .leveling-form label { display:grid; gap:5px; color:var(--muted); font-size:.86rem; }
     .leveling-form input[type=number] { width:90px; }
+    .leveling-form #levelingBudget { width:112px; }
+    .leveling-form input:disabled { opacity:.55; }
+    .leveling-form .leveling-budget-note { flex-basis:100%; margin:0; }
     .leveling-form .leveling-check { display:flex; align-items:center; gap:8px; flex-basis:100%; }
     .leveling-form button[type=submit] { color:var(--stone); background:var(--brass); border-color:var(--brass); font-weight:750; }
     .leveling-form button[type=submit]:disabled { opacity:.55; }
@@ -640,7 +643,9 @@
           <label>Profession <select id="levelingProfession" required></select></label>
           <label>Current skill <input id="levelingStart" type="number" min="1" max="299" step="1" value="1" required></label>
           <label>Target skill <input id="levelingTarget" type="number" min="2" max="300" step="1" value="75" required></label>
+          <label>Gold budget <input id="levelingBudget" type="number" inputmode="decimal" min="0" max="1000000" step="0.0001" placeholder="Optional" aria-describedby="levelingBudgetNote"></label>
           <button id="levelingSubmit" class="btn-secondary" type="submit" disabled>Build plan</button>
+          <p id="levelingBudgetNote" class="leveling-note leveling-budget-note">Enter a budget (e.g. 4.5 for 4g 50s) to see how far you can go instead of setting a target.</p>
           <label class="leveling-check"><input id="levelingPatterns" type="checkbox" checked> Include purchasable recipes</label>
         </form>
         <details class="leveling-owned" id="levelingOwned">
@@ -2107,6 +2112,16 @@
       if (levelingHasPlan) levelingEl("levelingForm").requestSubmit();
     });
 
+    function syncLevelingMode() {
+      const field = levelingEl("levelingBudget");
+      const budgetMode = field.value !== "" || field.validity?.badInput;
+      levelingEl("levelingTarget").disabled = !!budgetMode;
+      levelingEl("levelingSubmit").textContent = budgetMode ? "See how far I can go" : "Build plan";
+    }
+
+    levelingEl("levelingBudget").addEventListener("input", syncLevelingMode);
+    syncLevelingMode();
+
     levelingEl("levelingForm").addEventListener("submit", e => {
       e.preventDefault();
       const status = levelingEl("levelingStatus");
@@ -2115,25 +2130,48 @@
       try {
         const profession = levelingEl("levelingProfession").value;
         const start = levelingEl("levelingStart").valueAsNumber;
-        const target = levelingEl("levelingTarget").valueAsNumber;
+        const budgetField = levelingEl("levelingBudget");
+        const budgetMode = budgetField.value !== "";
+        const gold = budgetField.valueAsNumber;
+        const budgetCopper = budgetMode ? Math.round(gold * 10000) : undefined;
+        if (budgetMode && (!Number.isSafeInteger(budgetCopper) || gold < 0 || gold > 1000000 || gold !== budgetCopper / 10000)) {
+          throw new RangeError("Enter a gold budget from 0 to 1,000,000 with up to four decimal places.");
+        }
+        const target = budgetMode ? 300 : levelingEl("levelingTarget").valueAsNumber;
         const patterns = levelingEl("levelingPatterns").checked;
         const recipes = levelingData.professions[profession];
         // Always compare the trainer-only route. On some markets it beats a route with patterns.
         const owned = Object.fromEntries(levelingBag);
-        const trainers = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { owned });
-        const all = patterns ? ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns, owned }) : trainers;
+        const trainers = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { owned, budgetCopper });
+        const all = patterns ? ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns, owned, budgetCopper }) : trainers;
         levelingHasPlan = true;
         const result = all.reached > trainers.reached || (all.reached === trainers.reached && all.cost < trainers.cost) ? all : trainers;
         const source = watchSnapshotPartial ? " The latest snapshot is partial; some AH prices may be older." : "";
-        status.textContent = (result.complete ? "" : `No fully priced route to ${target}; this plan reaches ${result.reached}. ${patterns ? "Available listings or eligible recipes ran out." : "Try including purchasable recipes."}`) + source;
-        if (!result.steps.length) return;
+        if (budgetMode) {
+          const why = result.complete ? "" : result.budgetLimited
+            ? "The remaining gold doesn’t cover the next estimated skill point on this route."
+            : "This route stops where listings or eligible recipes run out.";
+          status.textContent = why + source;
+        } else {
+          status.textContent = (result.complete ? "" : `No fully priced route to ${target}; this plan reaches ${result.reached}. ${patterns ? "Available listings or eligible recipes ran out." : "Try including purchasable recipes."}`) + source;
+          if (!result.steps.length) return;
+        }
         const panel = levelingNode("div", undefined, "leveling-panel leveling-results");
         panel.append(levelingNode("h3", `${profession}: ${start} → ${result.reached}`));
         const totals = levelingNode("div", undefined, "leveling-totals");
-        totals.append(levelingStat(result.complete ? "Estimated cost" : "Partial cost", formatCopperPlain(result.cost)),
+        if (budgetMode) {
+          totals.append(levelingStat("Estimated skill", String(result.reached)),
+            levelingStat("Estimated spend", formatCopperPlain(result.cost)),
+            levelingStat("Gold left", formatCopperPlain(budgetCopper - result.cost)));
+        } else totals.append(levelingStat(result.complete ? "Estimated cost" : "Partial cost", formatCopperPlain(result.cost)),
           levelingStat("Crafts", `${result.estimated ? "≈" : ""}${result.totalCrafts}`),
           levelingStat("Items to buy", String(result.materials.length)));
         panel.append(totals);
+        if (budgetMode) panel.append(levelingNode("p", "This is an estimate for the route shown. Sale proceeds are not added to your starting budget.", "leveling-note"));
+        if (!result.steps.length) {
+          output.append(panel);
+          return;
+        }
         if (result.estimated) panel.append(levelingNode("p", "Steps marked ≈ can take more or fewer crafts. Craft until the next skill target.", "leveling-note"));
         const steps = levelingNode("ol", undefined, "leveling-list");
         const name = id => levelingData.names[id] || `Item #${id}`;
