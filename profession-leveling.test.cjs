@@ -21,3 +21,26 @@ test('reuses earlier outputs and prices a pattern once',()=>{
  assert.equal(x.materials.find(r=>r.id===33).quantity,1);
  assert.equal(plan(profiles,1,5,d,{},{}).reached,3);
 });
+test('uses owned material once across multiple steps and does not charge for it',()=>{
+ const rows=[[1,'Bolt',1,3,3,1,22,1,[[11,2]],0,false],
+   [2,'Vest',3,6,6,1,0,0,[[11,1],[22,1]],0,false]];
+ const depth={11:[[5,1],[9,3]]};
+ const owned={11:4};
+ const x=plan(rows,1,5,depth,{}, {owned});
+ assert.equal(x.reached,5);assert.equal(x.cost,14);
+ assert.deepEqual(x.ownedUsed,{11:4});
+ assert.deepEqual(x.materials,[{id:11,quantity:2,cost:14,ah:2,vendor:0,missing:0}]);
+ assert.deepEqual(owned,{11:4});
+});
+test('can complete with only bag stock and an owned pattern even without auction listings',()=>{
+ const rows=[[2,'Vest',3,6,6,1,0,0,[[22,1]],33,false]];
+ const x=plan(rows,3,5,{}, {}, {patterns:true,owned:{22:2,33:1}});
+ assert.equal(x.complete,true);assert.equal(x.cost,0);
+ assert.deepEqual(x.materials,[]);
+ assert.deepEqual(x.ownedUsed,{22:2,33:1});
+});
+test('ignores invalid saved counts',()=>{
+ const rows=[[1,'Bolt',1,3,3,1,22,1,[[11,2]],0,false]];
+ assert.equal(plan(rows,1,2,{}, {}, {owned:{11:-2}}).complete,false);
+ assert.equal(plan(rows,1,2,{}, {}, {owned:{11:2.5}}).complete,false);
+});

@@ -288,6 +288,17 @@
     .leveling-material { padding:0; background:none; border:0; color:inherit; text-align:left; cursor:pointer; }
     .leveling-material:hover .leveling-caption > strong { text-decoration:underline; }
     .leveling-estimate { color:var(--brass); }
+    .leveling-owned { background:var(--inset); border:1px solid var(--edge); padding:12px; margin-top:14px; }
+    .leveling-owned summary { color:var(--bright); cursor:pointer; font-weight:700; }
+    .leveling-owned-fields { display:flex; align-items:end; gap:8px; flex-wrap:wrap; }
+    .leveling-owned-fields label { display:grid; gap:4px; color:var(--muted); font-size:.85rem; min-width:0; }
+    .leveling-owned-fields label:first-child { flex:1 1 200px; }
+    .leveling-owned-fields input[type=number] { width:92px; }
+    .leveling-owned-entry { margin-top:10px; display:flex; flex-wrap:wrap; gap:5px; }
+    .leveling-owned-entry button { font-size:.82rem; }
+    .leveling-owned-count { color:var(--jade); }
+    .leveling-shopping-edit { justify-self:start; grid-column:1/-1; font-size:.76rem; padding:3px 7px; }
+    .leveling-owned-fields input:focus-visible,.leveling-owned-fields select:focus-visible { outline:2px solid var(--brass); }
     @media (max-width:760px) { .leveling-columns { grid-template-columns:minmax(0,1fr); } }
     @media (max-width:460px) { .leveling-form label:first-child { flex-basis:100%; } .leveling-form select { width:100%; } .leveling-stat { padding:8px 6px; } }
   </style>
@@ -622,8 +633,19 @@
           <button id="levelingSubmit" class="btn-secondary" type="submit" disabled>Build plan</button>
           <label class="leveling-check"><input id="levelingPatterns" type="checkbox" checked> Include purchasable recipes</label>
         </form>
+        <details class="leveling-owned" id="levelingOwned">
+          <summary id="levelingOwnedHeading">Materials I already own</summary>
+          <p class="leveling-note">Saved in this browser. These counts are separate from the Crafting queue.</p>
+          <form id="levelingOwnedForm" class="leveling-owned-fields">
+            <label>Material or pattern <select id="levelingOwnedItem" required></select></label>
+            <label>Owned quantity <input id="levelingOwnedQty" type="number" min="0" max="1000000" step="1" required placeholder="0"></label>
+            <button class="btn-secondary" id="levelingOwnedSave" type="submit" disabled>Save count</button>
+          </form>
+          <div id="levelingOwnedEntries" class="leveling-owned-entry"></div>
+          <p id="levelingOwnedStatus" class="leveling-note" role="status" aria-live="polite"></p>
+        </details>
         <p id="levelingStatus" class="leveling-note" role="status" aria-live="polite"></p>
-        <p class="leveling-note">Costs cover listed materials and any quoted recipe items, not trainer fees, rank books, or tools. Learn the required profession ranks in-game. The plan assumes an empty bag and reuses ingredients crafted earlier in the route.</p>
+        <p class="leveling-note">Costs cover listed materials and any quoted recipe items, not trainer fees, rank books, or tools. Learn the required profession ranks in-game. The plan uses the bag counts you enter and reuses ingredients crafted earlier in the route.</p>
       </div>
       <div id="levelingResults"></div>
       <p class="leveling-note leveling-source">Recipe difficulty and reagents: <a href="https://wago.tools/db2/SkillLineAbility?build=1.60.1.71309" target="_blank" rel="noopener noreferrer">WoW Forever client 1.60.1.71309</a>. Supplemental learn ranks and recipe-source flags: <a href="https://www.curseforge.com/wow/addons/libprofessiondb/files/9653856" target="_blank" rel="noopener noreferrer">LibProfessionDB</a> (<a href="./leveling-data-LICENSE.txt">MIT</a>). Some trainer sources carry over from Classic and are flagged for in-game verification.</p>
@@ -1891,6 +1913,16 @@
     let levelingLoading = null;
     let levelingIcons = {};
     let levelingIconsLoading = null;
+    const LEVELING_OWNED_KEY = "parabellum-leveling-owned-v1";
+    let levelingHasPlan = false;
+    const levelingBag = new Map();
+    try {
+      const saved = JSON.parse(localStorage.getItem(LEVELING_OWNED_KEY) || "{}");
+      for (const [id, qty] of Object.entries(saved || {})) {
+        if (/^[1-9]\d{0,8}$/.test(id) && Number.isInteger(qty) && qty > 0 && qty <= 1000000) levelingBag.set(Number(id), qty);
+      }
+    } catch { /* Counts can still be used in memory. */ }
+
     const levelingEl = id => document.getElementById(id);
 
     function enableLeveling() {
@@ -1917,6 +1949,10 @@
           Object.keys(levelingData.professions).forEach(name => {
             select.add(new Option(name, name, name === "Tailoring", name === "Tailoring"));
           });
+          select.addEventListener("change", refreshLevelingOwnedChoices);
+          refreshLevelingOwnedChoices();
+          renderLevelingOwned();
+          levelingEl("levelingOwnedSave").disabled = false;
           status.textContent = "";
           enableLeveling();
         } catch {
@@ -1962,6 +1998,64 @@
       return stat;
     }
 
+    function refreshLevelingOwnedChoices() {
+      const select = levelingEl("levelingOwnedItem");
+      const old = select.value;
+      const rows = levelingData.professions[levelingEl("levelingProfession").value] || [];
+      const items = new Set([...levelingBag.keys()]);
+      for (const row of rows) {
+        for (const [id] of row[8]) items.add(id);
+        if (row[9]) items.add(row[9]);
+      }
+      const name = id => levelingData.names[id] || `Item #${id}`;
+      select.replaceChildren();
+      for (const id of [...items].sort((a,b)=>name(a).localeCompare(name(b)))) select.add(new Option(name(id),String(id)));
+      if (items.has(Number(old))) select.value = old;
+      showLevelingOwnedQty();
+    }
+
+    function showLevelingOwnedQty() {
+      const id = Number(levelingEl("levelingOwnedItem").value);
+      levelingEl("levelingOwnedQty").value = String(levelingBag.get(id) || 0);
+    }
+
+    function editLevelingOwned(id) {
+      const select = levelingEl("levelingOwnedItem");
+      levelingEl("levelingOwned").open = true;
+      select.value = String(id);
+      showLevelingOwnedQty();
+      const input = levelingEl("levelingOwnedQty");
+      input.focus();
+      input.select();
+    }
+
+    function renderLevelingOwned() {
+      const list = levelingEl("levelingOwnedEntries");
+      list.replaceChildren();
+      levelingEl("levelingOwnedHeading").textContent = `Materials I already own${levelingBag.size ? ` (${levelingBag.size})` : ""}`;
+      for (const [id,qty] of levelingBag) {
+        const edit=levelingNode("button",`${qty} × ${levelingData.names[id] || `Item #${id}`}`,"btn-secondary");
+        edit.type="button";
+        edit.addEventListener("click",()=>editLevelingOwned(id));
+        list.append(edit);
+      }
+    }
+
+    levelingEl("levelingOwnedItem").addEventListener("change", showLevelingOwnedQty);
+    levelingEl("levelingOwnedForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const id=Number(levelingEl("levelingOwnedItem").value), qty=levelingEl("levelingOwnedQty").valueAsNumber;
+      if (!Number.isSafeInteger(id)||id<1||!Number.isInteger(qty)||qty<0||qty>1000000) return;
+      if (qty) levelingBag.set(id,qty); else levelingBag.delete(id);
+      const status = levelingEl("levelingOwnedStatus");
+      try {
+        localStorage.setItem(LEVELING_OWNED_KEY, JSON.stringify(Object.fromEntries(levelingBag)));
+        status.textContent = qty ? "Count saved. Set it to 0 to remove it." : "Material removed.";
+      } catch { status.textContent = "Count applied for this visit; browser storage is unavailable."; }
+      renderLevelingOwned();
+      if (levelingHasPlan) levelingEl("levelingForm").requestSubmit();
+    });
+
     levelingEl("levelingForm").addEventListener("submit", e => {
       e.preventDefault();
       const status = levelingEl("levelingStatus");
@@ -1974,8 +2068,10 @@
         const patterns = levelingEl("levelingPatterns").checked;
         const recipes = levelingData.professions[profession];
         // Always compare the trainer-only route. On some markets it beats a route with patterns.
-        const trainers = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, {});
-        const all = patterns ? ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns }) : trainers;
+        const owned = Object.fromEntries(levelingBag);
+        const trainers = ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { owned });
+        const all = patterns ? ProfessionLeveling.plan(recipes, start, target, marketDepth, vendorOffers, { patterns, owned }) : trainers;
+        levelingHasPlan = true;
         const result = all.reached > trainers.reached || (all.reached === trainers.reached && all.cost < trainers.cost) ? all : trainers;
         const source = watchSnapshotPartial ? " The latest snapshot is partial; some AH prices may be older." : "";
         status.textContent = (result.complete ? "" : `No fully priced route to ${target}; this plan reaches ${result.reached}. ${patterns ? "Available listings or eligible recipes ran out." : "Try including purchasable recipes."}`) + source;
@@ -1985,7 +2081,7 @@
         const totals = levelingNode("div", undefined, "leveling-totals");
         totals.append(levelingStat(result.complete ? "Estimated cost" : "Partial cost", formatCopperPlain(result.cost)),
           levelingStat("Crafts", `${result.estimated ? "≈" : ""}${result.totalCrafts}`),
-          levelingStat("Shopping items", String(result.materials.length)));
+          levelingStat("Items to buy", String(result.materials.length)));
         panel.append(totals);
         if (result.estimated) panel.append(levelingNode("p", "Steps marked ≈ can take more or fewer crafts. Craft until the next skill target.", "leveling-note"));
         const steps = levelingNode("ol", undefined, "leveling-list");
@@ -2009,7 +2105,7 @@
             reagents.append(chip);
           }
           li.append(reagents);
-          if (step.pattern) li.append(levelingNode("small", `Learn first: ${name(step.pattern)} (included in shopping list)`));
+          if (step.pattern) li.append(levelingNode("small", `Learn first: ${name(step.pattern)}`));
           if (step.checkTrainer) li.append(levelingNode("small", "Check this trainer recipe in-game; its learn source isn’t confirmed for Forever."));
           steps.append(li);
         }
@@ -2027,8 +2123,14 @@
         const copy = levelingNode("button", "Copy shopping list", "btn-secondary");
         copy.type = "button";
         shoppingHeading.append(levelingNode("h4", "Shopping list"), copy);
+        shopping.append(shoppingHeading);
         const lines = [`${profession} ${start} → ${result.reached} · ${formatCopperPlain(result.cost)} estimated`];
-        const bills = [...result.materials].sort((a,b) => name(a.id).localeCompare(name(b.id)));
+        const purchases = new Map(result.materials.map(item=>[item.id,item]));
+        const bagIDs = Object.keys(result.ownedUsed).map(Number);
+        const bills = [...new Set([...purchases.keys(),...bagIDs])].map(id=>
+          purchases.get(id) || {id,quantity:0,cost:0,ah:0,vendor:0}).sort((a,b)=>name(a.id).localeCompare(name(b.id)));
+        copy.disabled = !result.materials.length;
+        if (!result.materials.length) shopping.append(levelingNode("p","Nothing to buy for this plan.","leveling-note"));
         for (const item of bills) {
           const sources = [item.ah && `${item.ah} AH`, item.vendor && `${item.vendor} vendor`].filter(Boolean).join(" · ");
           const li = levelingNode("li");
@@ -2036,17 +2138,26 @@
           link.type = "button";
           link.addEventListener("click", () => openAuctionChart(item.id));
           const caption = levelingNode("span", undefined, "leveling-caption");
-          caption.append(levelingNode("strong", `${item.quantity} × ${name(item.id)}`), levelingNode("small", sources));
+          const ownedUsed = result.ownedUsed[item.id] || 0;
+          const ownedQty = levelingBag.get(item.id) || 0;
+          caption.append(levelingNode("strong", name(item.id)),
+            levelingNode("small", `${item.quantity} to buy${sources ? ` · ${sources}` : ""}`));
+          if (ownedUsed) caption.append(levelingNode("small", `${ownedUsed} from your ${ownedQty} owned`, "leveling-owned-count"));
           link.append(levelingIcon("items", item.id), caption);
           li.append(link, levelingNode("strong", formatCopperPlain(item.cost), "leveling-cost"));
+          const editOwned=levelingNode("button",ownedQty ? "Edit owned count" : "I already own some","btn-secondary leveling-shopping-edit");
+          editOwned.type="button";
+          editOwned.setAttribute("aria-label",`Edit owned count for ${name(item.id)}`);
+          editOwned.addEventListener("click",()=>editLevelingOwned(item.id));
+          li.append(editOwned);
           items.append(li);
-          lines.push(`${item.quantity} × ${name(item.id)} (${sources}): ${formatCopperPlain(item.cost)}`);
+          if (item.quantity) lines.push(`${item.quantity} × ${name(item.id)} (${sources}): ${formatCopperPlain(item.cost)}`);
         }
         copy.addEventListener("click", async () => {
           try { await navigator.clipboard.writeText(lines.join("\n")); copy.textContent = "Copied"; }
           catch { copy.textContent = "Couldn’t copy"; }
         });
-        shopping.append(shoppingHeading, items);
+        shopping.append(items);
         columns.append(route, shopping);
         panel.append(columns);
         output.append(panel);
