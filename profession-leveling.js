@@ -27,6 +27,24 @@
     if (budget !== undefined && (!Number.isSafeInteger(budget) || budget < 0)) {
       throw new RangeError("The gold budget must be zero or more.");
     }
+    let best;
+    // Keep the original route on exact ties. Treat each candidate as a fresh run
+    // so owned materials, auction depth and pattern purchases never leak between routes.
+    for (const maxBatchSkill of [5, 4, 1]) {
+      for (const patterns of options.patterns ? [false, true] : [false]) {
+        const candidate = planByBatch(rows, start, target, depth, vendors, { ...options, patterns }, maxBatchSkill);
+        if (!best || candidate.reached > best.reached ||
+            (candidate.reached === best.reached && candidate.cost < best.cost)) best = candidate;
+        // If no route can start, preserve an budget-blocked diagnostic from
+        // any allowed recipe rather than attributing every stop to missing stock.
+        if (best.reached === start && candidate.reached === start && candidate.budgetLimited) best.budgetLimited = true;
+      }
+    }
+    return best;
+  }
+
+  function planByBatch(rows, start, target, depth, vendors, options, maxBatchSkill) {
+    const budget = options.budgetCopper;
     let spent = 0, budgetLimited = false;
     const bought = new Map(), inventory = new Map(), learned = new Set(), steps = [];
     const ownedRemaining = new Map(), ownedUsed = new Map();
@@ -68,7 +86,7 @@
         let crafts = continuation ? previous.crafts : 0, additional = 0, actual = null;
         // Compare short batches instead of switching recipes every skill point.
         // Reduce the batch when stock or the remaining budget will not cover it.
-        while (next < target && next < gray && next - skill < 5) {
+        while (next < target && next < gray && next - skill < maxBatchSkill) {
           const probability = chance(next, yellow, gray);
           const trial = expected + 1 / probability;
           const trialCrafts = Math.ceil(trial - 1e-9);
