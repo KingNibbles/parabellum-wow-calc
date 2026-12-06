@@ -299,7 +299,10 @@
     .leveling-reagent { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--edge); border-radius:4px; padding:3px 6px 3px 3px; font-size:.75rem; }
     .leveling-reagent .leveling-icon { width:18px; height:18px; border-radius:3px; }
     .leveling-material { padding:0; background:none; border:0; color:inherit; text-align:left; cursor:pointer; }
-    .leveling-material:hover .leveling-caption > strong { text-decoration:underline; }
+    .leveling-material:hover:not(:disabled) { background:transparent; }
+    .leveling-material:hover:not(:disabled) .leveling-caption > strong {
+      color:var(--bright); text-decoration:underline; text-underline-offset:3px;
+    }
     .leveling-estimate { color:var(--brass); }
     .leveling-owned { background:var(--inset); border:1px solid var(--edge); padding:12px; margin-top:14px; }
     .leveling-owned summary { color:var(--bright); cursor:pointer; font-weight:700; }
@@ -318,11 +321,26 @@
     .leveling-owned-entry { margin-top:10px; display:flex; flex-wrap:wrap; gap:5px; }
     .leveling-owned-entry button { font-size:.82rem; }
     .leveling-owned-count { color:var(--jade); }
-    .leveling-shopping-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
-    .leveling-shopping-edit { font-size:.76rem; padding:3px 7px; }
-    .leveling-shopping-check { display:inline-flex; align-items:center; gap:5px; font-size:.8rem; cursor:pointer; min-height:32px; }
-    .leveling-shopping-check input { accent-color:var(--jade); width:16px; height:16px; }
-    .leveling-list > li[data-covered="true"] .leveling-shopping-check { color:var(--jade); }
+    .leveling-shopping-list > li { grid-template-columns:34px minmax(0,1fr) auto; gap:4px 7px; border-radius:4px; }
+    .leveling-shopping-list > li:hover { background:#241d16; }
+    .leveling-shopping-list > li[data-covered="true"] { background:#1a241d; }
+    .leveling-shopping-list .leveling-cost { align-self:center; }
+    .leveling-shopping-edit { grid-column:2/-1; justify-self:start; font-size:.76rem; padding:3px 7px; }
+    .leveling-shopping-edit:hover:not(:disabled) { background:#392b1b; color:var(--bright); }
+    .leveling-shopping-check { position:relative; display:grid; place-items:center; min-height:38px; cursor:pointer; }
+    .leveling-shopping-check input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:inherit; }
+    .leveling-shopping-mark { width:18px; height:18px; border:1px solid #8c775b; border-radius:4px; background:#1c1712; display:grid; place-items:center; pointer-events:none; }
+    .leveling-shopping-check:hover input:not(:disabled) + .leveling-shopping-mark { border-color:var(--brass); background:#332918; }
+    .leveling-shopping-check input:focus-visible + .leveling-shopping-mark { outline:2px solid var(--bright); outline-offset:3px; }
+    .leveling-shopping-check input:checked + .leveling-shopping-mark { border-color:var(--jade); background:#263a2b; color:var(--jade); }
+    .leveling-shopping-check input:checked + .leveling-shopping-mark::before {
+      content:""; width:6px; height:10px; border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-1px) rotate(45deg);
+    }
+    .leveling-shopping-check:has(input:disabled) { cursor:default; }
+    @media (forced-colors:active) {
+      .leveling-shopping-check input { position:static; width:18px; height:18px; opacity:1; }
+      .leveling-shopping-mark { display:none; }
+    }
     .leveling-list > li[data-covered="true"] .leveling-cost { color:var(--muted); text-decoration:line-through; }
     .leveling-shopping-remaining { color:var(--bright); margin:6px 0 0; font-size:.87rem; }
     .leveling-owned-fields input:focus-visible,.leveling-owned-fields select:focus-visible { outline:2px solid var(--brass); }
@@ -2332,7 +2350,7 @@
         const shopping = levelingNode("div", undefined, "leveling-group");
         shopping.id = "leveling-shopping";
         const shoppingHeading = levelingNode("div", undefined, "leveling-group-heading");
-        const items = levelingNode("ul", undefined, "leveling-list");
+        const items = levelingNode("ul", undefined, "leveling-list leveling-shopping-list");
         const copy = levelingNode("button", "Copy shopping list", "btn-secondary");
         copy.type = "button";
         shoppingHeading.append(levelingNode("h4", "Shopping list"), copy);
@@ -2359,12 +2377,11 @@
           caption.append(levelingNode("strong", name(item.id)), quantityLine);
           if (ownedUsed) caption.append(levelingNode("small", `${ownedUsed} from your ${ownedQty} owned`, "leveling-owned-count"));
           link.append(levelingIcon("items", item.id), caption);
-          li.append(link, levelingNode("strong", formatCopperPlain(item.cost), "leveling-cost"));
+          const priceLabel = levelingNode("strong", formatCopperPlain(item.cost), "leveling-cost");
           const editOwned=levelingNode("button",ownedQty ? "Edit owned count" : "I already own some","btn-secondary leveling-shopping-edit");
           editOwned.type="button";
           editOwned.setAttribute("aria-label",`Edit owned count for ${name(item.id)}`);
           editOwned.addEventListener("click",()=>editLevelingOwned(item.id));
-          const actions = levelingNode("div", undefined, "leveling-shopping-actions");
           const checkLabel = levelingNode("label", undefined, "leveling-shopping-check");
           const check = levelingNode("input");
           check.type = "checkbox";
@@ -2372,10 +2389,13 @@
           if (!matched) levelingChecked.delete(item.id);
           check.checked = !item.quantity || matched;
           check.disabled = !item.quantity;
-          check.setAttribute("aria-label", item.quantity ? `I have all ${item.quantity} × ${name(item.id)}` : `${name(item.id)} already covered by owned stock`);
-          checkLabel.append(check, levelingNode("span", item.quantity ? `I have all ${item.quantity}` : "Already covered"));
-          actions.append(editOwned, checkLabel);
-          li.append(actions);
+          const label = item.quantity ? `I have all ${item.quantity} × ${name(item.id)}` : `${name(item.id)} already covered by owned stock`;
+          check.setAttribute("aria-label", label);
+          checkLabel.title = label;
+          const mark = levelingNode("span", undefined, "leveling-shopping-mark");
+          mark.setAttribute("aria-hidden", "true");
+          checkLabel.append(check, mark);
+          li.append(checkLabel, link, priceLabel, editOwned);
           items.append(li);
           const needed = `${item.quantity} to buy${sources ? ` · ${sources}` : ""}`;
           const refreshRow = () => {
