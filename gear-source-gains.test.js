@@ -38,3 +38,16 @@ test("no qualifying dungeon upgrade means equal before and after totals",()=>{
   const {dungeon}=gp.sourcePlans(args,{dungeonSources:{5:dungeonSources[5]}});
   assert.equal(dungeon.score,dungeon.baseline);
 });
+test("verified Forever mace tooltip shows the same fixed healing and spell damage used in scoring",()=>{
+  const mace=require("./gear-weapons.json").catalog[7721];
+  const tip=gp.verifiedTooltip(7721,mace);
+  assert.equal(tip.source,"Verified Forever base item");
+  assert.equal(tip.sellPrice,18003);
+  const lines=tip.lines.map(x=>x.left).join("\n");
+  assert.match(lines,/37 - 70 Damage/);
+  assert.match(lines,/healing by up to 94 and spell damage by up to 31/);
+  assert.doesNotMatch(lines,/56 - 105/);
+  const result=gp.optimize({catalog:{7721:mace},character:{classId:5,level:40,equips:{main_hand:7721}},goal:"Healing",statFocus:"4",budget:0,useCraft:false,useAH:false});
+  assert.equal(result.baseline,94);
+  assert.equal(gp.verifiedTooltip(1,mace),null);
+});
