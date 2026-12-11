@@ -82,7 +82,7 @@
   function eligible(r, character, requirePurchasable=true) {
     const armorCap = (character.level<40&&[1,2,3,7].includes(character.classId))
       ? armor[character.classId]-1 : armor[character.classId];
-    return r && !unverified(r) && !(r[12]?.[7]&8) && (!requirePurchasable||r[7]) && r[3]<=character.level && (r[4]===-1||r[4]===0||Boolean(r[4]&(1<<(character.classId-1)))) && (!r[2]||r[2]<=armorCap);
+    return r && !unverified(r) && !r[12]?.[9] && !(r[12]?.[7]&8) && (!requirePurchasable||r[7]) && r[3]<=character.level && (r[4]===-1||r[4]===0||Boolean(r[4]&(1<<(character.classId-1)))) && (!r[2]||r[2]<=armorCap);
   }
   function score(r,w) {
     return Object.entries(r?.[9]||{}).reduce((n,[k,v])=>n+(w[k]||0)*v,0);
@@ -294,6 +294,25 @@
     }
     return updated;
   }
+  function addEquippedAtlas(catalog, shards, build){
+    if(shards.length!==4||shards.some(s=>s?.version!==1||s.build!==build||s.count!==shards[0]?.count||!s.items))
+      throw Error("Equipped item snapshot unavailable");
+    const records=new Map();
+    for(const shard of shards)for(const [id,r] of Object.entries(shard.items)){
+      if(!/^[1-9]\d{0,8}$/.test(id)||records.has(id)||!Array.isArray(r)||r.length!==14||
+         typeof r[0]!=="string"||r[0].length>150||!Number.isInteger(r[1])||r[1]<1||r[1]>14||
+         !r[4]||Object.entries(r[4]).some(([k,v])=>!labels[k]||!Number.isFinite(v)))throw Error("Invalid equipped item snapshot");
+      records.set(id,r);
+    }
+    if(records.size!==shards[0].count)throw Error("Incomplete equipped item snapshot");
+    const updated=Object.assign(Object.create(null),catalog);
+    for(const [id,[name,type,armor,req,stats,quality,level,min,max,weapon,flags,binding,sell,observed]] of records){
+      if(Object.hasOwn(updated,id))continue;
+      updated[id]=[name,type,armor,req,-1,Boolean(flags&4),flags&2?1:0,false,"",stats,Boolean(flags&1),
+        weapon,[observed?3:2,quality,level,min,max,binding,sell,flags,build,true]];
+    }
+    return updated;
+  }
   const unverified=r=>r?.[12]?.[0]===0;
   function catalogTooltip(id,r){
     if(!r?.[12]?.[0])return null;
@@ -317,7 +336,7 @@
     if(r[3]>0)lines.push({left:"Requires Level "+r[3]});
     if(level>0)lines.push({left:"Item Level "+level});
     if(r[6]||r[10])lines.push({left:"Set bonuses or special effects are not scored.",tone:"muted"});
-    return {type:"item",id,name:r[0],quality,sellPrice,source:`Forever ${tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
+    return {type:"item",id,name:r[0],quality,sellPrice,source:`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
   }
   function sourcePlans(args,{useAH,useCraft,dungeonSources}){
     const {depth, ...common}=args;
@@ -329,7 +348,7 @@
     });
     return plans;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
