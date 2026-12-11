@@ -65,6 +65,8 @@ test("all catalog stats used by the planner appear in the same item's tooltip",(
   assert.equal(unknown.length,shards[0].counts.unverified);
   assert.equal(audited[7721][9]["4"],94);
   assert.equal(audited[7721][9]["5"],31);
+  assert.equal(audited[7721][11][3].toFixed(1),"19.8");
+  assert.ok(gp.catalogTooltip(7721,audited[7721]).lines.some(x=>x.left==="(19.8 damage per second)"));
   assert.ok(gp.catalogTooltip(7721,audited[7721]).lines.some(x=>x.left==="37 - 70 Damage"));
   const r=gp.optimize({catalog:audited,character:{classId:5,level:40,equips:{main_hand:7721}},goal:"Healing",statFocus:"4",budget:0,useCraft:false,useAH:false});
   assert.equal(r.baseline,94);
