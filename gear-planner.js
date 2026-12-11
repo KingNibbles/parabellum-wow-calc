@@ -284,6 +284,8 @@
       if(req!==null)r[3]=req;
       if(stats!==null)r[9]=stats;
       if(weapon!==null)r[11]=weapon||null;
+      // The character tooltip and weapon ranking share the same damage and speed.
+      if(max>0&&r[11]?.[4]>0){r[11]=r[11].slice();r[11][3]=(min+max)/(2*r[11][4]);}
       if(flags&1)r[10]=true;
       if(flags&2)r[6]=r[6]||1;
       if(flags&4)r[5]=true;
@@ -305,7 +307,7 @@
     if(slot)lines.push({left:slot,right:armorName||sub||""});
     if(max>0&&meta?.[4]>0){
       lines.push({left:`${min} - ${max} Damage`,right:`Speed ${meta[4].toFixed(2)}`});
-      lines.push({left:`(${((min+max)/(2*meta[4])).toFixed(1)} damage per second)`});
+      lines.push({left:`(${meta[3].toFixed(1)} damage per second)`});
     }
     for(const [key,value] of Object.entries(r[9]||{})){
       if(!value||!labels[key])continue;
