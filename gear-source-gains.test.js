@@ -38,16 +38,36 @@ test("no qualifying dungeon upgrade means equal before and after totals",()=>{
   const {dungeon}=gp.sourcePlans(args,{dungeonSources:{5:dungeonSources[5]}});
   assert.equal(dungeon.score,dungeon.baseline);
 });
-test("verified Forever mace tooltip shows the same fixed healing and spell damage used in scoring",()=>{
-  const mace=require("./gear-weapons.json").catalog[7721];
-  const tip=gp.verifiedTooltip(7721,mace);
-  assert.equal(tip.source,"Verified Forever base item");
-  assert.equal(tip.sellPrice,18003);
-  const lines=tip.lines.map(x=>x.left).join("\n");
-  assert.match(lines,/37 - 70 Damage/);
-  assert.match(lines,/healing by up to 94 and spell damage by up to 31/);
-  assert.doesNotMatch(lines,/56 - 105/);
-  const result=gp.optimize({catalog:{7721:mace},character:{classId:5,level:40,equips:{main_hand:7721}},goal:"Healing",statFocus:"4",budget:0,useCraft:false,useAH:false});
-  assert.equal(result.baseline,94);
-  assert.equal(gp.verifiedTooltip(1,mace),null);
+test("all catalog stats used by the planner appear in the same item's tooltip",()=>{
+  let catalog={...require("./gear-dungeons.json").catalog};
+  for(let i=0;i<4;i++)Object.assign(catalog,require("./gear-items-"+i+".json").items);
+  Object.assign(catalog,require("./gear-weapons.json").catalog);
+  const shards=Array.from({length:8},(_,i)=>require("./gear-forever-"+i+".json"));
+  const audited=gp.applyForeverAudit(catalog,shards);
+  const counts={1:0,2:0};
+  const unknown=[];
+  for(const [id,row] of Object.entries(audited)){
+    const tooltip=gp.catalogTooltip(Number(id),row);
+    if(!row[12][0]){
+      assert.equal(tooltip,null);assert.equal(gp.eligible(row,args.character,false),false);
+      assert.deepEqual(row[9],{});unknown.push(Number(id));continue;
+    }
+    counts[row[12][0]]++;
+    assert.equal(tooltip.id,Number(id));
+    for(const [key,value] of Object.entries(row[9]))if(value){
+      assert.ok(gp.labels[key],"missing label "+key);
+      const line=(value>0?"+":"")+value+" "+gp.labels[key];
+      assert.ok(tooltip.lines.some(x=>x.left===line||x.left==="Equip: "+line),id+": "+line);
+    }
+  }
+  assert.equal(counts[1],shards[0].counts.clientBase);
+  assert.equal(counts[2],shards[0].counts.hotfixSnapshot);
+  assert.equal(unknown.length,shards[0].counts.unverified);
+  assert.equal(audited[7721][9]["4"],94);
+  assert.equal(audited[7721][9]["5"],31);
+  assert.ok(gp.catalogTooltip(7721,audited[7721]).lines.some(x=>x.left==="37 - 70 Damage"));
+  const r=gp.optimize({catalog:audited,character:{classId:5,level:40,equips:{main_hand:7721}},goal:"Healing",statFocus:"4",budget:0,useCraft:false,useAH:false});
+  assert.equal(r.baseline,94);
+  assert.throws(()=>gp.applyForeverAudit(catalog,shards.slice(1)),/Incomplete/);
+  assert.throws(()=>gp.applyForeverAudit(catalog,[{...shards[0],build:"wrong"},...shards.slice(1)]),/Incomplete/);
 });
