@@ -360,7 +360,7 @@
     .gear-source-set .leveling-list { margin-top:6px; }
     .gear-source-set .leveling-list li { gap:3px; }
   </style>
-  <script src="./gear-planner.js?v=source-gains-1"></script>
+  <script src="./gear-planner.js?v=source-gains-2"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2857,7 +2857,7 @@
         body.push(row);
       }
       if(Number.isSafeInteger(data.sellPrice)&&data.sellPrice>0)body.push(levelingNode("span","Sell Price: "+formatCopperPlain(data.sellPrice),"gear-tip-line"));
-      body.push(levelingNode("small","Base item · ForeverDB","gear-tip-source"));
+      body.push(levelingNode("small",data.source==="Verified Forever base item"?data.source:"Base item · ForeverDB","gear-tip-source"));
       tip.classList.add("is-forever");
       tip.replaceChildren(...body);
     }
@@ -2907,6 +2907,8 @@
       }else tip.append(levelingNode("small","No base stats available in this catalog."));
       if(r[10]||r[6])tip.append(levelingNode("small","Set bonuses and special effects aren’t shown."));
       tip.append(levelingNode("small","Catalog preview · Full tooltip requires an internet connection","gear-tip-source"));
+      const verified=GearPlanner.verifiedTooltip(id,r);
+      if(verified)gearRenderFullTip(tip,verified,name);
       function show(){
         window.clearTimeout(gearTipTimer);
         if(gearTipActive?.button===button)return;
