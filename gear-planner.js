@@ -24,6 +24,7 @@
   };
   weights["Ranged damage"]={1:1,14:.45,15:.65,17:1.15,18:1,19:.8};
   const labels = {0:"Strength",1:"Agility",2:"Stamina",3:"Intellect",4:"Healing power",5:"Spell power",13:"Spirit",14:"Attack power",15:"Ranged attack power",17:"Hit rating",18:"Crit rating",19:"Haste rating",20:"Armor penetration",21:"Expertise",22:"Defense",24:"Block value",25:"Dodge",26:"Parry",27:"Armor",28:"Bonus armor",31:"Mana per 5 sec"};
+  Object.assign(labels,{4:"Spell Healing",5:"Spell Damage",6:"Arcane Damage",7:"Fire Damage",8:"Frost Damage",9:"Holy Damage",10:"Nature Damage",11:"Shadow Damage",12:"Spell Piercing",16:"Feral Attack Power",23:"Block Rating",29:"Health",30:"Mana",32:"Arcane Resistance",33:"Fire Resistance",34:"Frost Resistance",35:"Nature Resistance",36:"Shadow Resistance",37:"Physical Damage",38:"Flat Armor",39:"Health per 5 sec"});
   const focusNames={0:"Strength",1:"Agility",2:"Stamina",3:"Intellect",4:"Spell Healing",5:"Spell Damage",6:"Arcane Damage",7:"Fire Damage",8:"Frost Damage",9:"Holy Damage",10:"Nature Damage",11:"Shadow Damage",13:"Spirit",14:"Attack Power",15:"Ranged Attack Power",16:"Feral Attack Power",17:"Hit Rating",18:"Critical Strike Rating",19:"Haste Rating",22:"Defense Rating",27:"Armor",31:"Mana per 5 sec"};
   const casterFocus={2:[4,5,9,3,13,31],5:[4,5,9,11,3,13,31],7:[4,5,7,8,10,3,13,31],8:[5,6,7,8,3,13,31],9:[5,7,11,3,13,31],11:[4,5,6,10,3,13,31]};
   const physicalFocus={1:[0,1,14,22,27],2:[0,14,22,27],3:[1,15,14,3],4:[1,14,0],7:[0,1,14],11:[1,16,14,0,27]};
@@ -81,7 +82,7 @@
   function eligible(r, character, requirePurchasable=true) {
     const armorCap = (character.level<40&&[1,2,3,7].includes(character.classId))
       ? armor[character.classId]-1 : armor[character.classId];
-    return r && (!requirePurchasable||r[7]) && r[3]<=character.level && (r[4]===-1||r[4]===0||Boolean(r[4]&(1<<(character.classId-1)))) && (!r[2]||r[2]<=armorCap);
+    return r && !unverified(r) && !(r[12]?.[7]&8) && (!requirePurchasable||r[7]) && r[3]<=character.level && (r[4]===-1||r[4]===0||Boolean(r[4]&(1<<(character.classId-1)))) && (!r[2]||r[2]<=armorCap);
   }
   function score(r,w) {
     return Object.entries(r?.[9]||{}).reduce((n,[k,v])=>n+(w[k]||0)*v,0);
@@ -108,6 +109,7 @@
     return eligible(r,char,purchasable)&&(r[1]<=12||weaponSlotAllowed(r,char,slot));
   }
   function itemScore(r,weights,goal,char,slot,statFocus=null){
+    if(unverified(r))return 0;
     const raw=score(r,weights), dps=r?.[11]?.[3]||0;
     if(!dps||(statFocus!==null&&statFocus!==undefined&&statFocus!==""))return raw;
     if(slot==="ranged")return raw+dps*(char.classId===3?2:r[11][2]===5?.20:0);
@@ -117,7 +119,7 @@
   }
   function add(map,id,n){map[id]=(map[id]||0)+n}
   const isRepeat=(slot)=>/^(finger|trinket)/.test(slot);
-  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, width=100}) {
+  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, dungeonSources=null, width=100}) {
     if (!Number.isSafeInteger(budget)||budget<0||!weights[goal]||!armor[character?.classId]) throw new Error("Choose a valid character, scoring goal, and gold budget.");
     if (!Number.isInteger(character.level)||character.level<1||character.level>60) throw new Error("Choose a current level from 1 to 60.");
     if (!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Target level must be between your current level and 60.");
@@ -130,14 +132,16 @@
     }
     for(const [raw,r] of Object.entries(catalog)) {
       const id=Number(raw), type=r[1];
-      const slots=order.filter((slot,i)=>types[i]===type&&slotEligible(r,target,slot));
+      const dungeon=Array.isArray(dungeonSources?.[id]) && dungeonSources[id].length>0;
+      const slots=order.filter((slot,i)=>types[i]===type&&slotEligible(r,target,slot,!dungeon));
       if(!slots.length)continue;
       const choices=[];
-      if(useAH) {
+      if(dungeon)choices.push({id,mode:"Dungeon drop",basket:[],rough:0,unique:r[5]});
+      if(useAH&&r[7]) {
         const p=unit(depth,vendors,id,1,false);
         if(p!==null&&p<=budget)choices.push({id,mode:"Buy",basket:[[id,1,false]],rough:p,unique:r[5]});
       }
-      if(useCraft && needsByCraft.has(id)){
+      if(useCraft && r[7] && needsByCraft.has(id)){
         const rows=needsByCraft.get(id).map(([m,q])=>[m,q,true]);
         const costs=rows.map(([m,q,v])=>unit(depth,vendors,m,q,v));
         if(costs.every(c=>c!==null)&&costs.reduce((a,b)=>a+b,0)<=budget)
@@ -150,7 +154,7 @@
     }
     const kept = order.map((slot,i) => {
       const id=Number(equipped[slot]||0),r=catalog[id];
-      return {slot,id,r,score:itemScore(r,w,goal,character,slot,statFocus),mode:"Keep",basket:[],rough:0,unique:r?.[5],locked:Boolean(id&&(!r||r[6]||r[10]||types[i]>12&&!r[11]))};
+      return {slot,id,r,score:itemScore(r,w,goal,character,slot,statFocus),mode:"Keep",basket:[],rough:0,unique:r?.[5],locked:Boolean(id&&(!r||unverified(r)||r[6]||r[10]||types[i]>12&&!r[11]))};
     });
     const mi=order.indexOf("main_hand"),oi=order.indexOf("off_hand");
     if(kept[mi].locked||kept[oi].locked)kept[mi].locked=kept[oi].locked=true;
@@ -231,21 +235,21 @@
     }
     const purchaseMap={};
     for(const [key,n] of Object.entries(best.quantities))if(n>0)add(purchaseMap,key.split(":")[0],n);
-    return {...best,baseline,statDelta,purchaseMap,unknown:kept.filter(x=>x.id&&!x.r).length};
+    return {...best,baseline,statDelta,purchaseMap,unknown:kept.filter(x=>x.id&&(!x.r||unverified(x.r))).length};
   }
   function dungeonPicks({catalog, sources, character, targetLevel=character.level, goal, statFocus=null, perSlot=3}) {
     if(!armor[character.classId]||!weights[goal]||!Number.isInteger(character.level)||character.level<1||!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Check your class, spec and level range.");
     const target={...character,level:targetLevel},w=scoring(goal,statFocus,character.classId),out={};
     for(const [key,locations] of Object.entries(sources||{})){
       const id=Number(key),r=catalog[id];
-      if(!r||r[1]<1||r[1]>14||!locations.length)continue;
+      if(!r||unverified(r)||r[1]<1||r[1]>14||!locations.length)continue;
       if(r[1]>12){
         const equipment=character.equips||{},main=catalog[equipment.main_hand],off=catalog[equipment.off_hand];
         for(const [slot,key] of [["main_hand",13],["off_hand",15],["ranged",14]]){
           if(!slotEligible(r,target,slot,false)||Object.values(equipment).includes(id))continue;
           if(slot==="off_hand"&&(twoHanded(main)||equipment.main_hand&&!main?.[11]))continue;
           const oldId=equipment[slot],old=catalog[oldId];
-          if(oldId&&(!old?.[11]||old[6]||old[10]))continue;
+          if(oldId&&(!old?.[11]||unverified(old)||old[6]||old[10]))continue;
           const clearsOffHand=slot==="main_hand"&&twoHanded(r)&&Boolean(equipment.off_hand);
           if(clearsOffHand&&(!off?.[11]||off[6]||off[10]))continue;
           const scoreVal=itemScore(r,w,goal,target,slot,statFocus);
@@ -258,14 +262,74 @@
       const scoreVal=score(r,w),slot=r[1];
       const slotIds=order.filter((_,i)=>types[i]===slot).map(slotName=>Number(character.equips?.[slotName]||0));
       if(slotIds.includes(id))continue;
-      const comparable=slotIds.filter(s=>!s||catalog[s]).map(s=>score(catalog[s],w));
+      const comparable=slotIds.filter(s=>!s||catalog[s]&&!unverified(catalog[s])&&!catalog[s][6]&&!catalog[s][10]).map(s=>score(catalog[s],w));
       if(!comparable.length)continue;
       const gain=scoreVal-Math.min(...comparable);
       if(gain>0)(out[slot]??=[]).push({id,score:scoreVal,gain,required:r[3]||1,wearNow:eligible(r,character,false),locations});
     }
     return Object.fromEntries(Object.entries(out).map(([slot,rows])=>[slot,rows.sort((a,b)=>b.gain-a.gain||a.required-b.required||a.id-b.id).slice(0,perSlot)]));
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit};
+  function applyForeverAudit(catalog, shards){
+    const first=shards[0], overlay=Object.create(null);
+    if(shards.length!==8||!first?.build||!first?.counts||shards.some(s=>s?.version!==1||s.build!==first.build||!s.items))throw Error("Incomplete Forever gear data");
+    for(const s of shards)for(const [id,p] of Object.entries(s.items)){
+      if(Object.hasOwn(overlay,id)||!Object.hasOwn(catalog,id)||![0,1,2].includes(p?.[0])||p[0]&&p.length!==11)throw Error("Mismatched Forever gear data");
+      overlay[id]=p;
+    }
+    if(Object.keys(overlay).length!==Object.keys(catalog).length||first.counts.items!==Object.keys(catalog).length)throw Error("Incomplete Forever gear data");
+    const updated=Object.create(null);
+    for(const [id,row] of Object.entries(catalog)){
+      const r=row.slice(), [tag,quality,level,min,max,binding,sell,req,stats,weapon,flags=0]=overlay[id];
+      if(!tag){r[9]={};r[11]=null;r[12]=[0];updated[id]=r;continue;}
+      if(req!==null)r[3]=req;
+      if(stats!==null)r[9]=stats;
+      if(weapon!==null)r[11]=weapon||null;
+      // The character tooltip and weapon ranking share the same damage and speed.
+      if(max>0&&r[11]?.[4]>0){r[11]=r[11].slice();r[11][3]=(min+max)/(2*r[11][4]);}
+      if(flags&1)r[10]=true;
+      if(flags&2)r[6]=r[6]||1;
+      if(flags&4)r[5]=true;
+      r[12]=[tag,quality,level,min,max,binding,sell,flags,first.build];
+      updated[id]=r;
+    }
+    return updated;
+  }
+  const unverified=r=>r?.[12]?.[0]===0;
+  function catalogTooltip(id,r){
+    if(!r?.[12]?.[0])return null;
+    const [tag,quality,level,min,max,binding,sellPrice,,build]=r[12], meta=r[11],lines=[];
+    const type=types.indexOf(r[1]);
+    if(binding)lines.push({left:binding});
+    if(r[5])lines.push({left:"Unique"});
+    const armorName=["","Cloth","Leather","Mail","Plate"][r[2]];
+    const sub=meta&&(r[1]===14?rangedLabels[meta[2]]:weaponLabels[meta[0]]);
+    const slot=meta?.[1]===4?"Two-Hand":meta?.[1]===3?"Off Hand":meta?.[1]===2?"One-Hand":r[1]===13?"Main Hand":r[1]===11?"Finger":r[1]===12?"Trinket":(order[type]||"").replace(/^./,c=>c.toUpperCase());
+    if(slot)lines.push({left:slot,right:armorName||sub||""});
+    if(max>0&&meta?.[4]>0){
+      lines.push({left:`${min} - ${max} Damage`,right:`Speed ${meta[4].toFixed(2)}`});
+      lines.push({left:`(${meta[3].toFixed(1)} damage per second)`});
+    }
+    for(const [key,value] of Object.entries(r[9]||{})){
+      if(!value||!labels[key])continue;
+      const effect=[4,5,6,7,8,9,10,11,14,15,16,17,18,19,20,21,22,25,26,31].includes(Number(key));
+      lines.push({left:`${effect?"Equip: ":""}${value>0?"+":""}${value} ${labels[key]}`,tone:effect?"effect":""});
+    }
+    if(r[3]>0)lines.push({left:"Requires Level "+r[3]});
+    if(level>0)lines.push({left:"Item Level "+level});
+    if(r[6]||r[10])lines.push({left:"Set bonuses or special effects are not scored.",tone:"muted"});
+    return {type:"item",id,name:r[0],quality,sellPrice,source:`Forever ${tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
+  }
+  function sourcePlans(args,{useAH,useCraft,dungeonSources}){
+    const {depth, ...common}=args;
+    const plans={};
+    if(depth&&useAH)plans.auction=optimize({...common,depth,useAH:true,useCraft:false});
+    if(depth&&useCraft)plans.crafting=optimize({...common,depth,useAH:false,useCraft:true});
+    if(dungeonSources)plans.dungeon=optimize({
+      ...common,budget:0,useAH:false,useCraft:false,dungeonSources
+    });
+    return plans;
+  }
+  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);

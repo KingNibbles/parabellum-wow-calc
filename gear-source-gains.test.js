@@ -1,0 +1,75 @@
+const assert=require("node:assert/strict");
+const {test}=require("node:test");
+const gp=require("./gear-planner.js");
+const row=(name,slot,n,buy=true,meta)=>[name,slot,0,30,-1,false,0,buy,"",{4:n},false,meta];
+const catalog={
+  1:row("Equipped",1,10), 2:row("Auction",1,25), 3:row("Crafted",1,31),
+  4:row("Drop",1,45,false), 5:row("Late drop",1,200,false),
+  6:row("Main",13,5,true,[4,1,0,0,0]), 7:row("Off hand",13,12,true,[5,3,0,0,0]),
+  8:row("Staff",13,32,false,[8,4,0,0,0])
+};
+catalog[5][3]=50;
+const dungeonSources={4:[["Dungeon","Boss"]],5:[["Dungeon","Boss"]],8:[["Dungeon","Other boss"]]};
+const args={catalog,character:{classId:5,level:40,equips:{head:1,main_hand:6,off_hand:7}},
+  targetLevel:40,goal:"Healing",statFocus:"4",budget:1000,
+  depth:{2:[[700,1]],3:[[900,1]],4:[[1,1]],9:[[100,8]]},
+  crafts:[{item_id:3,breakdown:[{item_id:9,qty:4}]}]};
+test("each source uses the same baseline and only its own acquisition method",()=>{
+  const r=gp.sourcePlans(args,{useAH:true,useCraft:true,dungeonSources});
+  assert.equal(r.auction.baseline,27); assert.equal(r.auction.score,48);
+  assert.equal(r.crafting.baseline,27); assert.equal(r.crafting.score,48);
+  assert.equal(r.auction.cost,900); assert.equal(r.crafting.cost,400);
+  assert.equal(r.dungeon.baseline,27); assert.equal(r.dungeon.score,77);
+  assert.equal(r.dungeon.cost,0); assert.deepEqual(r.dungeon.purchaseMap,{});
+  assert.equal(r.dungeon.parts.find(p=>p.slot==="head").id,4);
+  assert.equal(r.dungeon.parts.find(p=>p.slot==="main_hand").id,8);
+  assert.equal(r.dungeon.parts.find(p=>p.slot==="off_hand").mode,"Unequip");
+});
+test("dungeon gain remains available without auction data or budget",()=>{
+  const r=gp.sourcePlans({...args,depth:null,budget:0},{useAH:true,useCraft:true,dungeonSources});
+  assert.deepEqual(Object.keys(r),["dungeon"]); assert.equal(r.dungeon.score,77);
+});
+test("crafting-only uses priced materials without buying the finished item",()=>{
+  const {crafting}=gp.sourcePlans({...args,depth:{9:[[100,8]]}},{useAH:false,useCraft:true});
+  assert.deepEqual(crafting.purchaseMap,{9:4});
+  assert.equal(crafting.parts.find(p=>p.slot==="head").mode,"Craft / commission");
+});
+test("no qualifying dungeon upgrade means equal before and after totals",()=>{
+  const {dungeon}=gp.sourcePlans(args,{dungeonSources:{5:dungeonSources[5]}});
+  assert.equal(dungeon.score,dungeon.baseline);
+});
+test("all catalog stats used by the planner appear in the same item's tooltip",()=>{
+  let catalog={...require("./gear-dungeons.json").catalog};
+  for(let i=0;i<4;i++)Object.assign(catalog,require("./gear-items-"+i+".json").items);
+  Object.assign(catalog,require("./gear-weapons.json").catalog);
+  const shards=Array.from({length:8},(_,i)=>require("./gear-forever-"+i+".json"));
+  const audited=gp.applyForeverAudit(catalog,shards);
+  const counts={1:0,2:0};
+  const unknown=[];
+  for(const [id,row] of Object.entries(audited)){
+    const tooltip=gp.catalogTooltip(Number(id),row);
+    if(!row[12][0]){
+      assert.equal(tooltip,null);assert.equal(gp.eligible(row,args.character,false),false);
+      assert.deepEqual(row[9],{});unknown.push(Number(id));continue;
+    }
+    counts[row[12][0]]++;
+    assert.equal(tooltip.id,Number(id));
+    for(const [key,value] of Object.entries(row[9]))if(value){
+      assert.ok(gp.labels[key],"missing label "+key);
+      const line=(value>0?"+":"")+value+" "+gp.labels[key];
+      assert.ok(tooltip.lines.some(x=>x.left===line||x.left==="Equip: "+line),id+": "+line);
+    }
+  }
+  assert.equal(counts[1],shards[0].counts.clientBase);
+  assert.equal(counts[2],shards[0].counts.hotfixSnapshot);
+  assert.equal(unknown.length,shards[0].counts.unverified);
+  assert.equal(audited[7721][9]["4"],94);
+  assert.equal(audited[7721][9]["5"],31);
+  assert.equal(audited[7721][11][3].toFixed(1),"19.8");
+  assert.ok(gp.catalogTooltip(7721,audited[7721]).lines.some(x=>x.left==="(19.8 damage per second)"));
+  assert.ok(gp.catalogTooltip(7721,audited[7721]).lines.some(x=>x.left==="37 - 70 Damage"));
+  const r=gp.optimize({catalog:audited,character:{classId:5,level:40,equips:{main_hand:7721}},goal:"Healing",statFocus:"4",budget:0,useCraft:false,useAH:false});
+  assert.equal(r.baseline,94);
+  assert.throws(()=>gp.applyForeverAudit(catalog,shards.slice(1)),/Incomplete/);
+  assert.throws(()=>gp.applyForeverAudit(catalog,[{...shards[0],build:"wrong"},...shards.slice(1)]),/Incomplete/);
+});

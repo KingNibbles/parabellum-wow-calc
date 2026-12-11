@@ -355,8 +355,12 @@
     .demand-strong { color: #9be3b2; background: #173126; border-color: #405f4e; }
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
+    .gear-source-set { margin-top:8px; }
+    .gear-source-set summary { color:var(--brass); font-size:12px; }
+    .gear-source-set .leveling-list { margin-top:6px; }
+    .gear-source-set .leveling-list li { gap:3px; }
   </style>
-  <script src="./gear-planner.js"></script>
+  <script src="./gear-planner.js?v=forever-audit-1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2707,16 +2711,22 @@
             if(!r.ok)throw new Error("Catalog unavailable");
             return r.json();
           })));
-          gearData=Object.assign({},...data.map(p=>p.items));
-          if(!gearData)throw new Error("Catalog unavailable");
+          let catalog=Object.assign({},...data.map(p=>p.items));
+          if(!catalog)throw new Error("Catalog unavailable");
           gearDungeonData=await fetch("./gear-dungeons.json").then(r=>r.ok?r.json():null).catch(()=>null);
-          if(gearDungeonData?.catalog)gearData=Object.assign({},gearDungeonData.catalog,gearData);
+          if(gearDungeonData?.catalog)catalog=Object.assign({},gearDungeonData.catalog,catalog);
           const weaponData=await fetch("./gear-weapons.json").then(r=>r.ok?r.json():null).catch(()=>null);
           if(weaponData?.catalog){
-            gearData=Object.assign({},gearData,weaponData.catalog);
+            catalog=Object.assign({},catalog,weaponData.catalog);
             if(gearDungeonData?.items)gearDungeonData.items=Object.assign({},gearDungeonData.items,weaponData.drops);
           }
-          status.textContent="";
+          const shards=await Promise.all(Array.from({length:8},(_,i)=>fetch(`./gear-forever-${i}.json?v=1`).then(r=>{
+            if(!r.ok)throw new Error("Forever gear stats are unavailable");
+            return r.json();
+          })));
+          gearData=GearPlanner.applyForeverAudit(catalog,shards);
+          const stats=shards[0].counts;
+          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched item entries; ${stats.unverified} unverified entries aren’t scored.`;
           if(gearCharacter)renderGearEquipped(gearCharacter);
           enableGear();
         }catch{gearData=null;status.textContent="Couldn’t load the equipment catalog. Switch tabs and try again.";}
@@ -2816,26 +2826,7 @@
     });
     window.addEventListener("resize",gearTipPosition);
     window.addEventListener("scroll",gearTipPosition,{passive:true,capture:true});
-    const gearTipEndpoint="https://www.foreverdb.app/data/v1/forever/tooltips/items/";
-    const gearFullTips=new Map();
     const gearQuality=["#9d9d9d","#fff","#1eff00","#0070dd","#a335ee","#ff8000","#e6cc80"];
-    function gearFetchTip(id){
-      if(!Number.isSafeInteger(id)||id<=0)return Promise.resolve(null);
-      if(gearFullTips.has(id))return gearFullTips.get(id);
-      const pending=(async()=>{
-        try{
-          const r=await fetch(gearTipEndpoint+id+"?locale=enUS",{
-            credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(4500)
-          });
-          if(!r.ok)return null;
-          const data=await r.json();
-          return data?.type==="item"&&data.id===id&&Array.isArray(data.lines)&&data.lines.length?data:null;
-        }catch{return null;}
-      })();
-      gearFullTips.set(id,pending);
-      pending.then(data=>{if(!data)setTimeout(()=>{if(gearFullTips.get(id)===pending)gearFullTips.delete(id);},15000);});
-      return pending;
-    }
     function gearRenderFullTip(tip,data,fallbackName){
       const name=typeof data.name==="string"?data.name:fallbackName;
       const title=levelingNode("strong",name);
@@ -2853,7 +2844,7 @@
         body.push(row);
       }
       if(Number.isSafeInteger(data.sellPrice)&&data.sellPrice>0)body.push(levelingNode("span","Sell Price: "+formatCopperPlain(data.sellPrice),"gear-tip-line"));
-      body.push(levelingNode("small","Base item · ForeverDB","gear-tip-source"));
+      body.push(levelingNode("small",data.source||"Forever gear data","gear-tip-source"));
       tip.classList.add("is-forever");
       tip.replaceChildren(...body);
     }
@@ -2883,26 +2874,12 @@
       tip.id="gear-item-tip-"+(++gearTipSequence);
       tip.setAttribute("role","tooltip");
       button.setAttribute("aria-describedby",tip.id);
-      const armor=["","Cloth","Leather","Mail","Plate"][r[2]],slot=GearPlanner.order[GearPlanner.types.indexOf(r[1])];
-      const meta=r[11], subtype=meta&&(GearPlanner.weaponLabels[meta[0]]||GearPlanner.rangedLabels[meta[2]]);
-      const placement=meta?.[1]===4?"Two-handed":meta?.[1]===3?"Off hand":meta?.[1]===2?"One hand":slot;
-      const detail=[placement?.replaceAll("_"," ").replace(/^(finger|trinket)\d$/,"$1"),armor||subtype].filter(Boolean);
-      tip.append(levelingNode("strong",name));
-      if(detail.length)tip.append(levelingNode("small",detail.map(t=>t[0].toUpperCase()+t.slice(1)).join(" · ")));
-      if(r[3]>0)tip.append(levelingNode("small","Requires level "+r[3]));
-      if(meta?.[3]>0)tip.append(levelingNode("small",meta[3]+" weapon DPS"+(meta[4]>0?" · "+meta[4]+" speed":"")));
-      const stats=Object.entries(r[9]||{}).filter(([key,value])=>GearPlanner.labels[key]&&Number.isFinite(value)&&value!==0);
-      if(stats.length){
-        const statBlock=levelingNode("span",undefined,"gear-item-tip-stats");
-        for(const [key,value] of stats){
-          const line=levelingNode("span",(value>0?"+":"")+value+" "+GearPlanner.labels[key]);
-          line.style.display="block";
-          statBlock.append(line);
-        }
-        tip.append(statBlock);
-      }else tip.append(levelingNode("small","No base stats available in this catalog."));
-      if(r[10]||r[6])tip.append(levelingNode("small","Set bonuses and special effects aren’t shown."));
-      tip.append(levelingNode("small","Catalog preview · Full tooltip requires an internet connection","gear-tip-source"));
+      const data=GearPlanner.catalogTooltip(id,r);
+      if(data)gearRenderFullTip(tip,data,name);
+      else{
+        tip.append(levelingNode("strong",name));
+        tip.append(levelingNode("small","Forever stats not verified. Not scored in upgrade comparisons.","gear-tip-source"));
+      }
       function show(){
         window.clearTimeout(gearTipTimer);
         if(gearTipActive?.button===button)return;
@@ -2910,12 +2887,6 @@
         gearTipActive={tip,button,pinned:false};
         tip.hidden=false;
         gearTipPosition();
-        if(!tip.classList.contains("is-forever"))gearFetchTip(id).then(data=>{
-          if(!data||gearTipActive?.button!==button)return;
-          gearRenderFullTip(tip,data,name);
-          if(name.startsWith("Item #")&&typeof data.name==="string")button.textContent=data.name;
-          gearTipPosition();
-        });
       }
       function leave(){
         window.clearTimeout(gearTipTimer);
@@ -2952,6 +2923,8 @@
           const li=levelingNode("li");
           const locations=row.locations.map(([dungeon,boss])=>boss?`${dungeon}: ${boss}`:dungeon).join(" · ");
           li.append(gearItemName(row.id,gearData[row.id][0]),levelingNode("small",locations),levelingNode("small",`Requires level ${row.required}${row.wearNow?"":" · Plan ahead"}${row.clearsOffHand?" · Replaces both hand slots":slot==="15"?" · Needs a one-handed main weapon":""}`));
+          const gain=statFocus?row.gain.toLocaleString():row.gain.toFixed(1);
+          if(Object.keys(char.equips||{}).length)li.append(levelingNode("strong",`+${gain} ${statFocus?GearPlanner.focusNames[statFocus]:"stat score"}`,"leveling-cost"));
           list.append(li);
         }
         layout.append(group);
@@ -2990,14 +2963,20 @@
           const focusOn=gearEl(i?"gearFocusSecondary":"gearFocusMain").checked;
           const statFocus=focusOn?gearEl(i?"gearSecondaryStat":"gearMainStat").value:null;
           const cacheKey=JSON.stringify([goal,statFocus]);
-          if(!ranked.has(cacheKey))ranked.set(cacheKey,{
-            drops:useDungeon?GearPlanner.dungeonPicks({catalog:gearData,sources:gearDungeonData.items,character:char,targetLevel:target,goal,statFocus}):null,
-            plan:market?GearPlanner.optimize({catalog:gearData,character:char,targetLevel:target,goal,statFocus,budget,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts,useCraft,useAH}):null
-          });
+          if(!ranked.has(cacheKey)){
+            const args={catalog:gearData,character:char,targetLevel:target,goal,statFocus,budget,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts};
+            const sources=GearPlanner.sourcePlans(args,{useAH,useCraft,dungeonSources:useDungeon?gearDungeonData.items:null});
+            ranked.set(cacheKey,{
+              sources,
+              drops:useDungeon?GearPlanner.dungeonPicks({catalog:gearData,sources:gearDungeonData.items,character:char,targetLevel:target,goal,statFocus}):null,
+              plan:market?(useAH&&useCraft?GearPlanner.optimize({...args,useCraft,useAH}):sources.auction||sources.crafting):null
+            });
+          }
           const panel=levelingNode("section");
           panel.id=`gear-spec-result-${i}`;
           panel.setAttribute("aria-label",`${i?"Secondary":"Main"} spec: ${spec}`);
-          const {plan,drops}=ranked.get(cacheKey);
+          const {plan,drops,sources}=ranked.get(cacheKey);
+          renderGearSourceGains(panel,sources,char,statFocus);
           if(plan)renderGearMarket(panel,plan,spec,char,target,budget,statFocus);
           if(drops)renderGearDungeons(panel,drops,spec,char,target,statFocus);
           return panel;
@@ -3030,6 +3009,47 @@
         status.textContent=(useAH||useCraft)&&!market?"Auction prices aren’t available. Showing dungeon picks only.":market&&watchSnapshotPartial?"The latest auction snapshot is partial; some prices may be older.":"";
       }catch(err){status.textContent=err.message||"Couldn’t build a gear plan.";}
     });
+    function renderGearSourceGains(where,sources,char,statFocus){
+      if(!Object.keys(sources).length)return;
+      const equipped=Object.keys(char.equips||{}).length>0;
+      const panel=levelingNode("div",undefined,"leveling-panel");
+      const label=statFocus?GearPlanner.focusNames[statFocus]:"Stat score";
+      panel.append(levelingNode("h3",equipped?`${label} by source`:`Estimated ${label.toLowerCase()} by source`));
+      const totals=levelingNode("div",undefined,"leveling-totals");
+      for(const [key,name] of [["auction","Auction House"],["crafting","Crafting"],["dungeon","Dungeons"]]){
+        const plan=sources[key];
+        if(!plan)continue;
+        const fmt=n=>n.toLocaleString(undefined,{maximumFractionDigits:statFocus?0:1});
+        const value=equipped?`${fmt(plan.baseline)} → ${fmt(plan.score)}`:fmt(plan.score);
+        const tile=levelingStat(name,value);
+        const changes=plan.parts.filter(p=>p.mode!=="Keep");
+        const upgrades=changes.some(p=>p.mode!=="Unequip");
+        tile.append(levelingNode("small",upgrades
+          ? key==="dungeon"?"If all suggested drops are obtained":`${formatCopperPlain(plan.cost)} estimated${key==="crafting"?" for materials":""}`
+          : "No qualifying upgrades"));
+        if(upgrades){
+          const details=levelingNode("details",undefined,"gear-source-set");
+          details.append(levelingNode("summary","See this set"));
+          const list=levelingNode("ul",undefined,"leveling-list");
+          for(const part of changes){
+            const li=levelingNode("li");
+            li.append(levelingNode("small",gearSlotLabel(part.slot)),part.id?gearItemName(part.id,gearDisplayName(part.id)):levelingNode("small","Remove "+gearDisplayName(part.old)));
+            if(key==="dungeon"&&part.id){
+              const locations=(gearDungeonData.items[part.id]||[]).map(([dungeon,boss])=>boss?`${dungeon}: ${boss}`:dungeon).join(" · ");
+              if(locations)li.append(levelingNode("small",locations));
+            }
+            list.append(li);
+          }
+          details.append(list);
+          tile.append(details);
+        }
+        totals.append(tile);
+      }
+      panel.append(totals);
+      const note=equipped?"Each source is a separate comparison against your equipped gear. Don’t add the gains together.":"Load your character to compare these sets against your equipped gear.";
+      panel.append(levelingNode("p",note+" Scores and tooltips use the same Forever snapshot. Unverified stats, effects, and bonuses aren’t included.","leveling-note"));
+      where.append(panel);
+    }
     function renderGearMarket(where,r,spec,char,target,budget,statFocus=null){
         const upgrades=r.parts.filter(p=>p.mode!=="Keep");
         const panel=levelingNode("div",undefined,"leveling-panel");
@@ -3085,7 +3105,7 @@
           cp.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(lines.join("\n"));cp.textContent="Copied";}catch{cp.textContent="Couldn’t copy";}});
           basket.append(ul);
         }
-        columns.append(route,basket);panel.append(columns);where.prepend(panel);
+        columns.append(route,basket);panel.append(columns);where.append(panel);
     }
 
     wireCrossMarket();
