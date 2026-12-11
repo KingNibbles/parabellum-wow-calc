@@ -6,7 +6,7 @@ import time
 OTHER_HOUSES = {"horde": 114, "blackwater": 117}
 
 
-def commodity_lowest(auctions):
+def commodity_lowest(auctions, totals=None):
     """Map item IDs to [lowest unit price, units available at that price]."""
     if not isinstance(auctions, list):
         raise ValueError("Expected a commodity auctions list")
@@ -20,6 +20,8 @@ def commodity_lowest(auctions):
         qty = entry.get("quantity")
         if not all(type(x) is int and x > 0 for x in (item, price, qty)):
             continue
+        if totals is not None:
+            totals[item] = totals.get(item, 0) + qty
         current = prices.get(item)
         if not current or price < current[0]:
             prices[item] = [price, qty]
@@ -33,8 +35,9 @@ def fetch_other_markets(get_json):
     def fetch(house_id):
         try:
             auctions = get_json(house_id)
-            prices = commodity_lowest(auctions)
-            return {"fetched": int(time.time()), "prices": prices}
+            totals = {}
+            prices = commodity_lowest(auctions, totals)
+            return {"fetched": int(time.time()), "prices": prices, "listed_qty": totals}
         except (ValueError, KeyError, TypeError):
             return {"fetched": None, "prices": {}}
 

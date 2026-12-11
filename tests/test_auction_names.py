@@ -4,7 +4,7 @@ from types import ModuleType
 from unittest.mock import patch
 
 fake_app = ModuleType("app")
-fake_app.sync_blizzard = fake_app.list_crafts = fake_app.get_db = None
+fake_app.sync_blizzard_prices = fake_app.list_crafts = fake_app.get_db = None
 with patch.dict(sys.modules, {"app": fake_app}):
     import export_static as exporter
 

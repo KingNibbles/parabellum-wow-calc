@@ -9,7 +9,7 @@ from unittest.mock import patch
 # No credentials or real auction API calls for the exporter tests.
 fake_app = ModuleType("app")
 fake_app.REGION = "us"
-fake_app.sync_blizzard = fake_app.list_crafts = fake_app.get_db = None
+fake_app.sync_blizzard_prices = fake_app.list_crafts = fake_app.get_db = None
 with patch.dict("sys.modules", {"app": fake_app, "requests": ModuleType("requests")}):
     import export_static as exporter
 

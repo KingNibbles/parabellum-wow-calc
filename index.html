@@ -346,6 +346,15 @@
     .leveling-owned-fields input:focus-visible,.leveling-owned-fields select:focus-visible { outline:2px solid var(--brass); }
     @media (max-width:760px) { .leveling-columns { grid-template-columns:minmax(0,1fr); } }
     @media (max-width:460px) { .leveling-form label:first-child { flex-basis:100%; } .leveling-form select { width:100%; } .leveling-stat { padding:8px 6px; } }
+    .demand-guide { margin: .65rem 0; color: var(--muted); font-size: .8rem; }
+    .demand-guide summary { cursor: pointer; width: fit-content; }
+    .demand-guide p { max-width: 78ch; }
+    .demand-badge { display: block; width: fit-content; max-width: 100%; margin-top: .24rem;
+      padding: .16em .52em; border: 1px solid; border-radius: .55em; font-size: .72rem;
+      font-weight: 600; line-height: 1.35; }
+    .demand-strong { color: #9be3b2; background: #173126; border-color: #405f4e; }
+    .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
+    .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
 </head>
 <body>
@@ -384,6 +393,10 @@
       <button id="tabLookupBtn" class="tab-btn" aria-controls="lookupSection" aria-pressed="false" onclick="switchTab('lookup')"><span class="tab-number" aria-hidden="true">IV</span> Item Lookup</button>
       <button id="tabLevelingBtn" class="tab-btn" aria-controls="levelingSection" aria-pressed="false" onclick="switchTab('leveling')"><span class="tab-number" aria-hidden="true">V</span> Leveling</button>
     </nav>
+    <details class="demand-guide">
+      <summary>How estimated demand works</summary>
+      <p>Demand uses the last 7 days of listings for the relevant auction house. We look for repeated drops in available stock while the lowest price holds or rises. Cancellations and expirations can look like sales, and fresh listings can hide sales. A weak signal does not mean an item never sells. “Not enough data” means we can’t make a comparison yet. This doesn’t predict whether an item will sell at today’s price. “Price spike” means the latest lowest listing is over 50% above the typical lowest ask. Profit estimates still assume your items sell.</p>
+    </details>
 
     <div id="queuePanel" class="queue-panel" aria-label="Shopping queue">
       <div class="queue-header">
@@ -556,7 +569,7 @@
             <tbody id="vendorFlipRows"></tbody>
           </table>
         </div>
-        <p class="item-meta">When enough history is available, the estimate uses the lower of today’s lowest listing and the 7-day average. Until then, “Snapshot only” estimates can be distorted by a single listing. Demand unknown: we don’t have completed sales data. The history measures asking prices only.</p>
+        <p class="item-meta">When enough history is available, the estimate uses the lower of today’s lowest listing and the 7-day average. Until then, “Snapshot only” estimates can be distorted by a single listing. The price history measures asking prices only. The demand badge uses Blackwater stock changes, not completed sales.</p>
         <p class="item-meta">Estimates subtract Blackwater’s 15% cut, but not deposits or relisting costs. Check the vendor price in-game; reputation discounts can lower it. <a href="https://hearthproof.com/ledger/" target="_blank" rel="noopener">In-game vendor price observations</a></p>
       </section>
       <div id="flips-alliance">
@@ -855,6 +868,30 @@
       return Math.max(1, Math.ceil(required * 100 / 95));
     }
     let marketDepth = null;
+    let auctionDemand = {};
+    const demandLabels = { strong: "Strong signal", some: "Some signal", weak: "Weak signal" };
+    const demandMarkets = { alliance: "Alliance", blackwater: "Blackwater", horde: "Horde" };
+
+    function demandNode(itemId, market = "alliance") {
+      const [signal, drops, pairs, priceSpike] = auctionDemand[market]?.[itemId] || [];
+      const known = Object.hasOwn(demandLabels, signal);
+      const node = document.createElement("span");
+      node.className = `demand-badge demand-${known ? signal : "unknown"}`;
+      node.textContent = `Demand: ${known ? demandLabels[signal] : "Not enough data"}`;
+      node.title = `${demandMarkets[market]} · ${known
+        ? `${drops} of ${pairs} comparable readings showed a stock drop at a stable or higher price. Not confirmed sales.`
+        : "Not enough recent listing history."}`;
+      if (known && priceSpike === 1) {
+        node.classList.add("demand-price-spike");
+        node.textContent += " · Price spike";
+        node.title += " The lowest current listing is over 50% above the typical asking price.";
+      }
+      return node;
+    }
+
+    function demandBadge(itemId, market) {
+      return demandNode(itemId, market).outerHTML;
+    }
     let vendorOffers = {};
 
     function unitOffers(itemId) {
@@ -927,7 +964,7 @@
       const material = r.tiers.length && /^\d+$/.test(itemId)
         ? `<button type="button" class="reagent-history" data-history-item="${itemId}" title="View auction price history">${name} <span aria-hidden="true">↗</span></button>`
         : name;
-      return `<li><div><strong>${r.quantity.toLocaleString()} × ${material}</strong>
+      return `<li><div><strong>${r.quantity.toLocaleString()} × ${material}</strong>${demandBadge(r.itemId)}
         <details class="tier-details"><summary>Auction price tiers${r.tiers.length ? ` (${r.tiers.length})` : ""}</summary>
           <div class="tier-levels">${offers || "<span>No auction listings in this snapshot</span>"}</div>
           ${r.vendor !== null ? `<div>Vendor: ${formatCopper(r.vendor)} each</div>` : ""}
@@ -1008,6 +1045,7 @@
         summary.textContent = plan.c.name + " · " + plan.runs + " crafts → " + plan.produced
           + " items (" + plan.maximum + " crafts affordable) · Spend " + formatCopperPlain(plan.cost) + " · Estimated profit "
           + formatCopperPlain(plan.profit) + " (" + plan.c.best_action + ")";
+        summary.append(demandNode(plan.c.item_id));
         details.append(summary);
         for (const buy of plan.purchases) {
           const line = document.createElement("div");
@@ -1128,13 +1166,13 @@
 
       craftsList.innerHTML = quote.items.map(item => `
         <li>
-          <span><strong>${escapePriceLabel(item.name)}</strong><span class="item-meta">${item.wanted} wanted · ${item.runs} crafts → ${item.produced} items</span></span>
+          <span><strong>${escapePriceLabel(item.name)}</strong><span class="item-meta">${item.wanted} wanted · ${item.runs} crafts → ${item.produced} items</span>${demandBadge(item.itemId)}</span>
           <button type="button" class="btn-danger" onclick="removeFromQueue(${item.itemId})">Remove</button>
         </li>`).join("");
 
       matsList.innerHTML = quote.materials.map(m => `
         <li class="queue-material">
-          <div><strong>${m.quantity.toLocaleString()} × ${escapePriceLabel(m.name)}</strong>
+          <div><strong>${m.quantity.toLocaleString()} × ${escapePriceLabel(m.name)}</strong>${demandBadge(m.id)}
             <div class="item-meta buy-lines">
               <span>${m.fromStock.toLocaleString()} from inventory · ${m.toBuy.toLocaleString()} to buy</span>
               ${m.purchases.map(p => `<span>${p.quantity.toLocaleString()} at ${formatCopper(p.price)} each · ${p.source}</span>`).join("")}
@@ -1195,6 +1233,7 @@
       const res = await fetch(`crafts.json?t=${Date.now()}`);
       const data = await res.json();
       marketDepth = data.depth || null;
+      auctionDemand = Date.now() / 1000 - data.last_synced <= 10800 ? data.auction_demand || {} : {};
       vendorOffers = data.vendors || {};
       // A cached, pre-audit export may still use 1 for missing ranks.
       allCrafts = (data.crafts || []).map(c => !data.recipe_skill_audit_version && c.skill_level === 1
@@ -1292,7 +1331,7 @@
         row.className = "main-row";
 
         row.innerHTML = `
-          <td>${whLink(c.item_id, escapePriceLabel(c.name))}
+          <td>${whLink(c.item_id, escapePriceLabel(c.name))}${demandBadge(c.item_id)}
             <span class="item-meta">${escapePriceLabel(c.profession)} · ${knownRecipeSkill(c) === null ? 'Skill unknown' : 'Skill ' + knownRecipeSkill(c)}</span>
             <button type="button" class="craft-detail-toggle" aria-expanded="false" aria-controls="detail-${idx}">Price breakdown <span aria-hidden="true">⌄</span></button></td>
           <td data-label="Materials cost">${quote.cost === null ? (marketDepth ? 'Not enough stock' : 'Price data unavailable') : formatCopper(quote.cost)}</td>
@@ -1392,9 +1431,9 @@
         const samples = `<small class="item-meta">${row.samples} listing snapshot${row.samples === 1 ? "" : "s"}</small>`;
         const history = (row.avg !== null ? formatCopper(row.avg) : "Building history") + samples;
         const profit = row.quote?.profit == null ? "–" : showProfit(row.quote.profit) +
-          `<small class="item-meta">${row.quote.units} units · ${row.avg === null ? "Snapshot only" : "History-checked estimate"} · Demand unknown</small>`;
+          `<small class="item-meta">${row.quote.units} units · ${row.avg === null ? "Snapshot only" : "History-checked estimate"}</small>`;
         return `<tr><td data-label="Item and vendor"><strong>${escapePriceLabel(row.name)}</strong>
-          <small class="item-meta">${escapePriceLabel(row.vendor)} · ${escapePriceLabel(row.where)}</small></td>
+          <small class="item-meta">${escapePriceLabel(row.vendor)} · ${escapePriceLabel(row.where)}</small>${demandBadge(row.id, "blackwater")}</td>
           <td data-label="Vendor cost">${purchase}${spend}</td>
           <td data-label="Blackwater now">${currentPrice}</td>
           <td data-label="7-day listing avg.">${history}</td>
@@ -1472,7 +1511,7 @@
           <span class="item-meta">${row.best.units.toLocaleString()} units · Spend ${formatCopper(row.best.cost)}</span>
           <span class="item-meta">Net profit: ${showProfit(row.best.profit)}</span>`;
         return `<tr><td data-label="Material"><strong>${escapePriceLabel(row.name)}</strong><span class="item-meta">#${row.id}</span></td>
-          ${row.quotes.map((q, i) => `<td data-label="${houses[i][1]}">${summary(q, states[i])}</td>`).join("")}
+          ${row.quotes.map((q, i) => `<td data-label="${houses[i][1]}">${summary(q, states[i])}${demandBadge(row.id, houses[i][0])}</td>`).join("")}
           <td data-label="Estimated flip">${estimate}</td></tr>`;
       }).join("") || `<tr><td class="empty-row" colspan="5">${empty}</td></tr>`;
       document.getElementById("crossMore").hidden = matches.length <= crossLimit;
@@ -1552,7 +1591,7 @@
           ? "Stock unavailable in this snapshot"
           : (watchSnapshotPartial ? "At least " : "") + qty.toLocaleString() + " at or below target";
         return `<article class="auction-feature-card" data-watched-id="${entry.id}">
-          <strong>${escapePriceLabel(row?.name || entry.name || "Item #" + entry.id)}</strong>
+          <strong>${escapePriceLabel(row?.name || entry.name || "Item #" + entry.id)}</strong>${demandBadge(entry.id)}
           <p class="${qty > 0 ? "profit-pos" : "item-meta"}">${stock}</p>
           <p class="item-meta">Target: ${formatCopper(target)} · Lowest: ${row ? formatCopper(row.lowest) : "Not available"}</p>
           <form data-target-form="${entry.id}">
@@ -1671,6 +1710,7 @@
           <span class="panel-label">${title}</span>
           <p><strong>${escapePriceLabel(row.name)}</strong> <span class="${color}">${shownPct.replace("<", "&lt;")}%</span></p>
           <p>${formatCopper(row.before)} → ${formatCopper(row.after)} per item</p>
+          ${demandBadge(row.id)}
           ${moverDemandMarkup(row, movers)}
           <button type="button" class="btn-secondary" data-view-auction="${row.id}">View chart</button>
         </div>`;
@@ -1799,7 +1839,7 @@
         return `<details class="lookup-item" data-item-id="${row.id}"${openIds.has(row.id) ? " open" : ""}>
           <summary>
             <span class="lookup-name"><strong>${escapePriceLabel(row.name || "Unnamed item")}</strong>
-              <span class="item-meta">#${row.id} · ${row.tiers.length} price tier${row.tiers.length === 1 ? "" : "s"} ▾</span></span>
+              <span class="item-meta">#${row.id} · ${row.tiers.length} price tier${row.tiers.length === 1 ? "" : "s"} ▾</span>${demandBadge(row.id)}</span>
             <span class="lookup-metric"><small>Lowest / item</small><span>${formatCopper(row.lowest)}</span></span>
             <span class="lookup-metric"><small>7-day avg.</small><span>${row.avg === null ? "No history" : formatCopper(row.avg)}</span></span>
             <span class="lookup-metric"><small>Available</small><span>${row.stock.toLocaleString()}</span></span>
@@ -1919,7 +1959,7 @@
 
         return `
           <tr>
-            <td>${whLink(m.item_id, m.name)}</td>
+            <td>${whLink(m.item_id, m.name)}${demandBadge(m.item_id)}</td>
             <td data-label="Latest buyout">${m.min_buyout > 0 ? formatCopper(m.min_buyout) : '<span style="color:var(--muted);">Not on AH</span>'}</td>
             <td data-label="7-day average &amp; deal">${avgHtml}</td>
             <td data-label="Supply">${m.listed_qty || 0} listed</td>
@@ -1954,7 +1994,7 @@
 
       document.getElementById("boeRows").innerHTML = !list.length ? '<tr><td class="empty-row" colspan="7">No gear matches these filters.</td></tr>' : list.slice(0, 200).map(b => `
         <tr>
-          <td>${whLink(b.item_id, b.name)}</td>
+          <td>${whLink(b.item_id, b.name)}${demandBadge(b.item_id)}</td>
           <td data-label="AH buyout">${formatCopper(b.min_buyout)}</td>
           <td data-label="Expected DE value">${formatCopper(b.de_value)}</td>
           <td data-label="Net DE (95%)">${formatCopper(b.net_de_value)}</td>
@@ -2090,6 +2130,7 @@
         const vendor = row.vendor === 0 ? "No payout" : money(row.vendor);
         li.append(identity, levelingStat("Auction house", row.blocked ? "Not auctionable" : row.auction === null ? "No listing" : money(row.auction)),
           levelingStat("Vendor", vendor));
+        if (!row.blocked) identity.querySelector(".leveling-caption").append(demandNode(row.id));
         list.append(li);
       }
       details.append(list);
@@ -2326,6 +2367,8 @@
           const range = levelingNode("small", `Skill ${step.from} → ${step.to} · ${step.estimated ? "≈" : ""}${step.crafts} crafts`,
             step.estimated ? "leveling-estimate" : undefined);
           caption.append(levelingNode("strong", step.name), range);
+          const bonding = levelingResaleData[recipe[6]]?.[1];
+          if (recipe[6] && (!Number.isInteger(bonding) || [0, 2, 3].includes(bonding))) caption.append(demandNode(recipe[6]));
           identity.append(recipe[6] ? levelingIcon("items", recipe[6]) : levelingIcon("spells", step.spell), caption);
           li.append(identity, levelingNode("strong", formatCopperPlain(step.cost), "leveling-cost"));
           const reagents = levelingNode("div", undefined, "leveling-reagents");
@@ -2374,7 +2417,7 @@
           const ownedUsed = result.ownedUsed[item.id] || 0;
           const ownedQty = levelingBag.get(item.id) || 0;
           const quantityLine = levelingNode("small");
-          caption.append(levelingNode("strong", name(item.id)), quantityLine);
+          caption.append(levelingNode("strong", name(item.id)), quantityLine, demandNode(item.id));
           if (ownedUsed) caption.append(levelingNode("small", `${ownedUsed} from your ${ownedQty} owned`, "leveling-owned-count"));
           link.append(levelingIcon("items", item.id), caption);
           const priceLabel = levelingNode("strong", formatCopperPlain(item.cost), "leveling-cost");

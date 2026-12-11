@@ -4,6 +4,7 @@ from pathlib import Path
 from app import sync_blizzard_prices, list_crafts, get_db
 from cross_market import build_comparison
 from vendor_blackwater import build_vendor_blackwater
+from auction_demand import export_demand
 
 HISTORY_SECONDS = 7 * 86400
 HISTORY_SHARDS = 32
@@ -311,12 +312,15 @@ def main():
     cross_market = build_comparison(payload["crafts"], payload["items"], alliance,
                                     sync_res.get("other_markets", {}))
     vendor_blackwater = build_vendor_blackwater(conn, sync_res.get("other_markets", {}).get("blackwater", {}), now_ts)
+    demand = export_demand(conn, now_ts, sync_res.get("other_markets", {}),
+                           alliance_partial=sync.get("commodities_stale") == "1")
     conn.close()
 
     light_payload = {
         "recipe_skill_audit_version": 1,
         "crafts": payload["crafts"],
         "depth": depth,
+        "auction_demand": demand,
         "auction_lookup": auction_lookup,
         "auction_history_snapshot": now_ts,
         "vendors": vendors,
