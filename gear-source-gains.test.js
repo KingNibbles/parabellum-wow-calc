@@ -73,3 +73,22 @@ test("all catalog stats used by the planner appear in the same item's tooltip",(
   assert.throws(()=>gp.applyForeverAudit(catalog,shards.slice(1)),/Incomplete/);
   assert.throws(()=>gp.applyForeverAudit(catalog,[{...shards[0],build:"wrong"},...shards.slice(1)]),/Incomplete/);
 });
+
+test("the equipped atlas supplies verified stats without adding purchase or dungeon options",()=>{
+  const shards=Array.from({length:4},(_,i)=>require("./gear-equipped-"+i+".json"));
+  const testCatalog=gp.addEquippedAtlas({},shards,shards[0].build);
+  const ids=[7746,279835,9623];
+  assert.deepEqual(ids.map(id=>testCatalog[id][0]),["Explorers' League Commendation","Vine Pruner's Cloak","Civinad Robes"]);
+  assert.ok(ids.every(id=>!gp.eligible(testCatalog[id],args.character,false)));
+  for(const [id,heal] of [[279835,5],[9623,26]]){
+    assert.equal(testCatalog[id][9]["4"],heal);
+    assert.ok(gp.catalogTooltip(id,testCatalog[id]).lines.some(x=>x.left==="Equip: +"+heal+" Spell Healing"));
+  }
+  const char={classId:5,level:40,equips:{neck:7746,back:279835,chest:9623}};
+  const res=gp.optimize({catalog:testCatalog,character:char,goal:"Healing",statFocus:"4",budget:1000,
+     depth:{9623:[[1,1]]},dungeonSources:{9623:[["Example"]]}});
+  assert.equal(res.baseline,31);
+  assert.equal(res.unknown,0);
+  assert.ok(res.parts.every(x=>x.mode==="Keep"));
+  assert.throws(()=>gp.addEquippedAtlas({},shards.slice(1),shards[0].build),/unavailable/);
+});

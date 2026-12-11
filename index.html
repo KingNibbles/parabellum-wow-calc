@@ -360,7 +360,7 @@
     .gear-source-set .leveling-list { margin-top:6px; }
     .gear-source-set .leveling-list li { gap:3px; }
   </style>
-  <script src="./gear-planner.js?v=forever-audit-1"></script>
+  <script src="./gear-planner.js?v=forever-equipped-1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2724,9 +2724,20 @@
             if(!r.ok)throw new Error("Forever gear stats are unavailable");
             return r.json();
           })));
-          gearData=GearPlanner.applyForeverAudit(catalog,shards);
+          const audited=GearPlanner.applyForeverAudit(catalog,shards);
+          let extra=0;
+          try{
+            const equipped=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-equipped-${i}.json?v=1`).then(r=>{
+              if(!r.ok)throw new Error("Equipped item source is unavailable");
+              return r.json();
+            })));
+            gearData=GearPlanner.addEquippedAtlas(audited,equipped,shards[0].build);
+            extra=equipped[0].count;
+          }catch{
+            gearData=audited;
+          }
           const stats=shards[0].counts;
-          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched item entries; ${stats.unverified} unverified entries aren’t scored.`;
+          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries.`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Some equipped items outside the main catalog may be unavailable.");
           if(gearCharacter)renderGearEquipped(gearCharacter);
           enableGear();
         }catch{gearData=null;status.textContent="Couldn’t load the equipment catalog. Switch tabs and try again.";}
@@ -3047,7 +3058,9 @@
       }
       panel.append(totals);
       const note=equipped?"Each source is a separate comparison against your equipped gear. Don’t add the gains together.":"Load your character to compare these sets against your equipped gear.";
-      panel.append(levelingNode("p",note+" Scores and tooltips use the same Forever snapshot. Unverified stats, effects, and bonuses aren’t included.","leveling-note"));
+      panel.append(levelingNode("p",note+" Scores and tooltips use the same Forever snapshot. Effects and bonuses aren’t included.","leveling-note"));
+      const missing=Object.values(char.equips||{}).filter(id=>!gearData[id]?.[12]?.[0]).length;
+      if(missing)panel.append(levelingNode("p",`${missing} equipped ${missing===1?"item has":"items have"} no verified stats and ${missing===1?"is":"are"} excluded from the baseline.`,"leveling-note"));
       where.append(panel);
     }
     function renderGearMarket(where,r,spec,char,target,budget,statFocus=null){
