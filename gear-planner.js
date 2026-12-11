@@ -117,7 +117,7 @@
   }
   function add(map,id,n){map[id]=(map[id]||0)+n}
   const isRepeat=(slot)=>/^(finger|trinket)/.test(slot);
-  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, width=100}) {
+  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, dungeonSources=null, width=100}) {
     if (!Number.isSafeInteger(budget)||budget<0||!weights[goal]||!armor[character?.classId]) throw new Error("Choose a valid character, scoring goal, and gold budget.");
     if (!Number.isInteger(character.level)||character.level<1||character.level>60) throw new Error("Choose a current level from 1 to 60.");
     if (!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Target level must be between your current level and 60.");
@@ -130,14 +130,16 @@
     }
     for(const [raw,r] of Object.entries(catalog)) {
       const id=Number(raw), type=r[1];
-      const slots=order.filter((slot,i)=>types[i]===type&&slotEligible(r,target,slot));
+      const dungeon=Array.isArray(dungeonSources?.[id]) && dungeonSources[id].length>0;
+      const slots=order.filter((slot,i)=>types[i]===type&&slotEligible(r,target,slot,!dungeon));
       if(!slots.length)continue;
       const choices=[];
-      if(useAH) {
+      if(dungeon)choices.push({id,mode:"Dungeon drop",basket:[],rough:0,unique:r[5]});
+      if(useAH&&r[7]) {
         const p=unit(depth,vendors,id,1,false);
         if(p!==null&&p<=budget)choices.push({id,mode:"Buy",basket:[[id,1,false]],rough:p,unique:r[5]});
       }
-      if(useCraft && needsByCraft.has(id)){
+      if(useCraft && r[7] && needsByCraft.has(id)){
         const rows=needsByCraft.get(id).map(([m,q])=>[m,q,true]);
         const costs=rows.map(([m,q,v])=>unit(depth,vendors,m,q,v));
         if(costs.every(c=>c!==null)&&costs.reduce((a,b)=>a+b,0)<=budget)
@@ -265,7 +267,17 @@
     }
     return Object.fromEntries(Object.entries(out).map(([slot,rows])=>[slot,rows.sort((a,b)=>b.gain-a.gain||a.required-b.required||a.id-b.id).slice(0,perSlot)]));
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit};
+  function sourcePlans(args,{useAH,useCraft,dungeonSources}){
+    const {depth, ...common}=args;
+    const plans={};
+    if(depth&&useAH)plans.auction=optimize({...common,depth,useAH:true,useCraft:false});
+    if(depth&&useCraft)plans.crafting=optimize({...common,depth,useAH:false,useCraft:true});
+    if(dungeonSources)plans.dungeon=optimize({
+      ...common,budget:0,useAH:false,useCraft:false,dungeonSources
+    });
+    return plans;
+  }
+  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
