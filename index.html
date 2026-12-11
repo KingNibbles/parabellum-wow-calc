@@ -360,7 +360,7 @@
     .gear-source-set .leveling-list { margin-top:6px; }
     .gear-source-set .leveling-list li { gap:3px; }
   </style>
-  <script src="./gear-planner.js?v=source-gains-2"></script>
+  <script src="./gear-planner.js?v=forever-audit-1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2711,16 +2711,22 @@
             if(!r.ok)throw new Error("Catalog unavailable");
             return r.json();
           })));
-          gearData=Object.assign({},...data.map(p=>p.items));
-          if(!gearData)throw new Error("Catalog unavailable");
+          let catalog=Object.assign({},...data.map(p=>p.items));
+          if(!catalog)throw new Error("Catalog unavailable");
           gearDungeonData=await fetch("./gear-dungeons.json").then(r=>r.ok?r.json():null).catch(()=>null);
-          if(gearDungeonData?.catalog)gearData=Object.assign({},gearDungeonData.catalog,gearData);
+          if(gearDungeonData?.catalog)catalog=Object.assign({},gearDungeonData.catalog,catalog);
           const weaponData=await fetch("./gear-weapons.json").then(r=>r.ok?r.json():null).catch(()=>null);
           if(weaponData?.catalog){
-            gearData=Object.assign({},gearData,weaponData.catalog);
+            catalog=Object.assign({},catalog,weaponData.catalog);
             if(gearDungeonData?.items)gearDungeonData.items=Object.assign({},gearDungeonData.items,weaponData.drops);
           }
-          status.textContent="";
+          const shards=await Promise.all(Array.from({length:8},(_,i)=>fetch(`./gear-forever-${i}.json?v=1`).then(r=>{
+            if(!r.ok)throw new Error("Forever gear stats are unavailable");
+            return r.json();
+          })));
+          gearData=GearPlanner.applyForeverAudit(catalog,shards);
+          const stats=shards[0].counts;
+          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched item entries; ${stats.unverified} unverified entries aren’t scored.`;
           if(gearCharacter)renderGearEquipped(gearCharacter);
           enableGear();
         }catch{gearData=null;status.textContent="Couldn’t load the equipment catalog. Switch tabs and try again.";}
@@ -2820,26 +2826,7 @@
     });
     window.addEventListener("resize",gearTipPosition);
     window.addEventListener("scroll",gearTipPosition,{passive:true,capture:true});
-    const gearTipEndpoint="https://www.foreverdb.app/data/v1/forever/tooltips/items/";
-    const gearFullTips=new Map();
     const gearQuality=["#9d9d9d","#fff","#1eff00","#0070dd","#a335ee","#ff8000","#e6cc80"];
-    function gearFetchTip(id){
-      if(!Number.isSafeInteger(id)||id<=0)return Promise.resolve(null);
-      if(gearFullTips.has(id))return gearFullTips.get(id);
-      const pending=(async()=>{
-        try{
-          const r=await fetch(gearTipEndpoint+id+"?locale=enUS",{
-            credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(4500)
-          });
-          if(!r.ok)return null;
-          const data=await r.json();
-          return data?.type==="item"&&data.id===id&&Array.isArray(data.lines)&&data.lines.length?data:null;
-        }catch{return null;}
-      })();
-      gearFullTips.set(id,pending);
-      pending.then(data=>{if(!data)setTimeout(()=>{if(gearFullTips.get(id)===pending)gearFullTips.delete(id);},15000);});
-      return pending;
-    }
     function gearRenderFullTip(tip,data,fallbackName){
       const name=typeof data.name==="string"?data.name:fallbackName;
       const title=levelingNode("strong",name);
@@ -2857,7 +2844,7 @@
         body.push(row);
       }
       if(Number.isSafeInteger(data.sellPrice)&&data.sellPrice>0)body.push(levelingNode("span","Sell Price: "+formatCopperPlain(data.sellPrice),"gear-tip-line"));
-      body.push(levelingNode("small",data.source==="Verified Forever base item"?data.source:"Base item · ForeverDB","gear-tip-source"));
+      body.push(levelingNode("small",data.source||"Forever gear data","gear-tip-source"));
       tip.classList.add("is-forever");
       tip.replaceChildren(...body);
     }
@@ -2887,28 +2874,12 @@
       tip.id="gear-item-tip-"+(++gearTipSequence);
       tip.setAttribute("role","tooltip");
       button.setAttribute("aria-describedby",tip.id);
-      const armor=["","Cloth","Leather","Mail","Plate"][r[2]],slot=GearPlanner.order[GearPlanner.types.indexOf(r[1])];
-      const meta=r[11], subtype=meta&&(GearPlanner.weaponLabels[meta[0]]||GearPlanner.rangedLabels[meta[2]]);
-      const placement=meta?.[1]===4?"Two-handed":meta?.[1]===3?"Off hand":meta?.[1]===2?"One hand":slot;
-      const detail=[placement?.replaceAll("_"," ").replace(/^(finger|trinket)\d$/,"$1"),armor||subtype].filter(Boolean);
-      tip.append(levelingNode("strong",name));
-      if(detail.length)tip.append(levelingNode("small",detail.map(t=>t[0].toUpperCase()+t.slice(1)).join(" · ")));
-      if(r[3]>0)tip.append(levelingNode("small","Requires level "+r[3]));
-      if(meta?.[3]>0)tip.append(levelingNode("small",meta[3]+" weapon DPS"+(meta[4]>0?" · "+meta[4]+" speed":"")));
-      const stats=Object.entries(r[9]||{}).filter(([key,value])=>GearPlanner.labels[key]&&Number.isFinite(value)&&value!==0);
-      if(stats.length){
-        const statBlock=levelingNode("span",undefined,"gear-item-tip-stats");
-        for(const [key,value] of stats){
-          const line=levelingNode("span",(value>0?"+":"")+value+" "+GearPlanner.labels[key]);
-          line.style.display="block";
-          statBlock.append(line);
-        }
-        tip.append(statBlock);
-      }else tip.append(levelingNode("small","No base stats available in this catalog."));
-      if(r[10]||r[6])tip.append(levelingNode("small","Set bonuses and special effects aren’t shown."));
-      tip.append(levelingNode("small","Catalog preview · Full tooltip requires an internet connection","gear-tip-source"));
-      const verified=GearPlanner.verifiedTooltip(id,r);
-      if(verified)gearRenderFullTip(tip,verified,name);
+      const data=GearPlanner.catalogTooltip(id,r);
+      if(data)gearRenderFullTip(tip,data,name);
+      else{
+        tip.append(levelingNode("strong",name));
+        tip.append(levelingNode("small","Forever stats not verified. Not scored in upgrade comparisons.","gear-tip-source"));
+      }
       function show(){
         window.clearTimeout(gearTipTimer);
         if(gearTipActive?.button===button)return;
@@ -2916,12 +2887,6 @@
         gearTipActive={tip,button,pinned:false};
         tip.hidden=false;
         gearTipPosition();
-        if(!tip.classList.contains("is-forever"))gearFetchTip(id).then(data=>{
-          if(!data||gearTipActive?.button!==button)return;
-          gearRenderFullTip(tip,data,name);
-          if(name.startsWith("Item #")&&typeof data.name==="string")button.textContent=data.name;
-          gearTipPosition();
-        });
       }
       function leave(){
         window.clearTimeout(gearTipTimer);
@@ -3082,7 +3047,7 @@
       }
       panel.append(totals);
       const note=equipped?"Each source is a separate comparison against your equipped gear. Don’t add the gains together.":"Load your character to compare these sets against your equipped gear.";
-      panel.append(levelingNode("p",note+" Scores use known base stats; effects and bonuses may be missing.","leveling-note"));
+      panel.append(levelingNode("p",note+" Scores and tooltips use the same Forever snapshot. Unverified stats, effects, and bonuses aren’t included.","leveling-note"));
       where.append(panel);
     }
     function renderGearMarket(where,r,spec,char,target,budget,statFocus=null){
