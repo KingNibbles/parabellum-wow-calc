@@ -267,6 +267,26 @@
     }
     return Object.fromEntries(Object.entries(out).map(([slot,rows])=>[slot,rows.sort((a,b)=>b.gain-a.gain||a.required-b.required||a.id-b.id).slice(0,perSlot)]));
   }
+  // Confirmed from the live Forever client and server-revealed item data:
+  // https://foreverdb.net/item/7721-hand-of-righteousness
+  // https://foreverbase.org/en/db/item/7721/
+  // Keep these locally so the older public tooltip cannot overwrite them on hover.
+  function verifiedTooltip(id, row){
+    if(id!==7721||!row||row[0]!=="Hand of Righteousness")return null;
+    const stats=row[9]||{};
+    if(![2,4,5,13].every(k=>Number.isFinite(stats[k])&&stats[k]>0))return null;
+    return {type:"item",id,name:row[0],quality:3,sellPrice:18003,source:"Verified Forever base item",lines:[
+      {left:"Binds when picked up"},
+      {left:"Main Hand",right:"Mace"},
+      {left:"37 - 70 Damage",right:"Speed 2.70"},
+      {left:"(19.8 damage per second)"},
+      {left:`+${stats[13]} Spirit`},
+      {left:`+${stats[2]} Stamina`},
+      {left:`Equip: Increases healing by up to ${stats[4]} and spell damage by up to ${stats[5]}.`,tone:"effect"},
+      {left:`Requires Level ${row[3]}`},
+      {left:"Item Level 44"}
+    ]};
+  }
   function sourcePlans(args,{useAH,useCraft,dungeonSources}){
     const {depth, ...common}=args;
     const plans={};
@@ -277,7 +297,7 @@
     });
     return plans;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit};
+  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,verifiedTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
