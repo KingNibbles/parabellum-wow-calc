@@ -356,6 +356,73 @@
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
+  <script src="./gear-planner.js"></script>
+  <style>
+    #gearSection [hidden]{display:none!important}
+    #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
+    #gearSection details{margin:.6rem 0}
+    #gearSection details summary{cursor:pointer}
+    #gearSection .gear-focus-controls{display:grid;gap:.35rem;align-content:start}
+    #gearSection .gear-focus-controls select{max-width:100%}
+    #gearSection .gear-start {display:grid;gap:1rem}
+    #gearSection .gear-head {display:flex;justify-content:space-between;align-items:flex-start;gap:.85rem}
+    #gearSection .gear-head h2 {margin:.25rem 0;font-size:clamp(1.4rem,3vw,1.95rem)}
+    #gearSection .gear-head p {margin:0}
+    #gearSection .gear-link-button {background:none;border:0;padding:.32rem .12rem;color:#efd092;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer;text-align:left}
+    #gearSection .gear-link-button:is(:hover,:focus-visible) {text-decoration:underline;text-underline-offset:.18em}
+    #gearSection .gear-profile-card {border:1px solid #5a4633;background:#211b16;border-radius:.6rem;padding:.8rem .9rem}
+    #gearSection .gear-lookup-grid {display:grid;grid-template-columns:minmax(12rem,1fr) minmax(5rem,.24fr) auto;align-items:end;gap:.65rem}
+    #gearSection .gear-profile-card p {margin:.45rem 0 0}
+    #gearSection .gear-profile-status {display:flex;justify-content:space-between;align-items:baseline;gap:.6rem}
+    #gearSection .gear-profile-status p:empty {display:none}
+    #gearSection .gear-plan-form {display:grid;gap:.85rem}
+    #gearSection .gear-core-fields,#gearSection .gear-advanced-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+    #gearSection .gear-core-fields {grid-template-columns:repeat(4,minmax(0,1fr))}
+    #gearSection :is(.gear-core-fields,.gear-lookup-grid,.gear-advanced-grid) label:not(.leveling-check) {display:grid;gap:.3rem;color:#d5c2a7;font-size:.85rem;min-width:0}
+    #gearSection :is(.gear-core-fields,.gear-lookup-grid,.gear-advanced-grid) :is(input:not([type=checkbox]),select,textarea) {width:100%;min-width:0;max-width:100%;font:inherit;color:inherit;background:#16120e;border:1px solid #6c563d;border-radius:.38rem;padding:.55rem .63rem}
+    #gearSection .gear-source-pills {display:flex;gap:.45rem;flex-wrap:wrap;border:0;padding:0;margin:0;min-width:0}
+    #gearSection .gear-source-pills legend {color:#d5c2a7;font-size:.85rem;margin-bottom:.4rem}
+    #gearSection .gear-source-pills label {display:inline-flex;align-items:center;gap:.4rem;border:1px solid #5a4633;border-radius:1rem;padding:.35rem .65rem;color:#e8d9bf;font-size:.8rem;cursor:pointer}
+    #gearSection .gear-source-pills label:has(:checked) {border-color:#ba8b50;background:#332618}
+    #gearSection input[type=checkbox] {accent-color:#d9ae6b}
+    #gearSection .gear-advanced {margin:0;padding:.7rem 0;border-block:1px solid #483824}
+    #gearSection .gear-advanced summary,#gearSection .gear-about summary {color:#ebc67a;font-weight:700;font-size:.85rem}
+    #gearSection .gear-advanced summary span {font-weight:400;color:#bdab91;margin-left:.4rem}
+    #gearSection .gear-advanced-grid {padding-top:.75rem}
+    #gearSection .gear-import {grid-column:1/-1}
+    #gearSection .gear-submit-row {display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+    #gearSection .gear-submit-row .leveling-note {margin:0}
+    #gearSection #gearStatus {margin:0}
+    #gearSection #gearStatus:empty {display:none}
+    #gearSection .gear-about {margin:0}
+    #gearSection .gear-equipped {margin-top:.8rem}
+    #gearSection .gear-equipped summary span {color:#c4ad8d;margin-inline-start:.6rem;font-size:.82rem}
+    #gearSection .gear-equipped-list {list-style:none;margin:.7rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12.5rem,100%),1fr));gap:.4rem}
+    #gearSection .gear-equipped-list li {background:#1b1510;border:1px solid #493a26;border-radius:.38rem;padding:.48rem .6rem;min-width:0}
+    #gearSection .gear-equipped-slot {display:block;color:#c0aa88;font-size:.75rem;margin-bottom:.13rem}
+    @media(max-width:590px){
+      #gearSection .gear-core-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+      #gearSection .gear-lookup-grid {grid-template-columns:minmax(0,1fr) minmax(4.4rem,.36fr)}
+      #gearSection .gear-lookup-grid button {grid-column:1/-1;justify-self:start}
+      #gearSection .gear-advanced summary span {display:none}
+    }
+    #gearSection .gear-item-trigger{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;cursor:help;display:inline-block;text-align:left}
+    #gearSection .gear-item-trigger:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.18em}
+    #gearSection .gear-item-trigger:focus-visible{outline:2px solid #e5ad50;outline-offset:3px;border-radius:2px}
+    #gearSection .gear-item-tip{position:fixed;z-index:1000;width:max-content;max-width:min(19rem,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;padding:.72rem .84rem;background:#18131e;color:#fff4dc;border:1px solid #8e7047;border-radius:.5rem;box-shadow:0 10px 28px #0009;font-size:.84rem;line-height:1.35;overflow-wrap:anywhere}
+    #gearSection .gear-item-tip strong{display:block;color:#ffdb8c;font-size:.95rem}
+    #gearSection .gear-item-tip small{display:block;margin-top:.23rem;color:#ddcbb4}
+    #gearSection .gear-item-tip-stats{display:block;margin:.48rem 0 0;color:#b8e99e}
+    #gearSection .gear-item-tip-stats span+span{margin-top:.12rem}
+    #gearSection .gear-item-tip.is-forever{background:#100d1bf7;border-color:#706780;color:#fff;font-size:.86rem;line-height:1.23;min-width:min(15rem,calc(100vw - 16px))}
+    #gearSection .gear-item-tip.is-forever strong{font-size:1rem;line-height:1.15;margin-bottom:.2rem}
+    #gearSection .gear-tip-line{display:flex;justify-content:space-between;gap:.7rem}
+    #gearSection .gear-tip-effect{color:#21ff21}
+    #gearSection .gear-tip-warning{color:#ff5656}
+    #gearSection .gear-tip-muted{color:#b2a7bc}
+    #gearSection .gear-item-tip .gear-tip-source{margin-top:.6rem;padding-top:.3rem;border-top:1px solid #494051;color:#b2a7bc;font-size:.7rem}
+    #gearSection .gear-tip-gap{display:block;height:.35rem}
+  </style>
 </head>
 <body>
   <div id="itemTooltip" class="custom-tip"></div>
@@ -392,6 +459,7 @@
       <button id="tabBoeBtn" class="tab-btn" aria-controls="boeSection" aria-pressed="false" onclick="switchTab('boe')"><span class="tab-number" aria-hidden="true">III</span> Disenchanting</button>
       <button id="tabLookupBtn" class="tab-btn" aria-controls="lookupSection" aria-pressed="false" onclick="switchTab('lookup')"><span class="tab-number" aria-hidden="true">IV</span> Item Lookup</button>
       <button id="tabLevelingBtn" class="tab-btn" aria-controls="levelingSection" aria-pressed="false" onclick="switchTab('leveling')"><span class="tab-number" aria-hidden="true">V</span> Leveling</button>
+      <button id="tabGearBtn" class="tab-btn" aria-controls="gearSection" aria-pressed="false" onclick="switchTab('gear')"><span class="tab-number" aria-hidden="true">VI</span> Gear Planner</button>
     </nav>
     <details class="demand-guide">
       <summary>How estimated demand works</summary>
@@ -718,6 +786,76 @@
       </div>
       <div id="levelingResults"></div>
       <p class="leveling-note leveling-source">Recipe difficulty and reagents: <a href="https://wago.tools/db2/SkillLineAbility?build=1.60.1.71309" target="_blank" rel="noopener noreferrer">WoW Forever client 1.60.1.71309</a>. Supplemental learn ranks and recipe-source flags: <a href="https://www.curseforge.com/wow/addons/libprofessiondb/files/9653856" target="_blank" rel="noopener noreferrer">LibProfessionDB</a> (<a href="./leveling-data-LICENSE.txt">MIT</a>). Some trainer sources carry over from Classic and are flagged for in-game verification.</p>
+    </section>
+    <section id="gearSection" aria-labelledby="gear-title" style="display:none">
+      <div class="leveling-panel gear-start">
+        <header class="gear-head">
+          <div><span class="eyebrow">Parabellum · WoW Forever</span>
+          <h2 id="gear-title">Gear Planner</h2>
+          <p>Find upgrades you can wear and afford.</p></div>
+          <button id="gearExample" class="gear-link-button" type="button">Try an example</button>
+        </header>
+        <div class="gear-profile-card">
+        <form id="gearArmoryForm" class="gear-lookup-grid" aria-describedby="gearLookupNote">
+          <label>Character name <input id="gearName" placeholder="Name Surname" maxlength="60" required autocomplete="off" spellcheck="false"></label>
+          <label>Region <select id="gearRegion"><option value="us">US</option><option value="eu">EU</option></select></label>
+          <button type="submit" class="btn-secondary">Load character</button>
+        </form>
+        <p class="leveling-note" id="gearLookupNote">Optional. Enter first name and surname to load your equipped gear. No login needed.</p>
+          <div class="gear-profile-status">
+            <p id="gearLookupStatus" class="leveling-note" role="status" aria-live="polite"></p>
+            <button id="gearResetProfile" class="gear-link-button" type="button" hidden>Clear character</button>
+          </div>
+        </div>
+        <form id="gearForm" class="gear-plan-form">
+          <div class="gear-core-fields">
+            <label>Class <select id="gearClass"></select></label>
+            <label>Level <input id="gearLevel" type="number" min="1" max="60" step="1" value="25" required></label>
+            <label>Main spec <select id="gearSpec" required></select></label>
+            <label>Budget (gold) <input id="gearBudget" type="number" min="0" max="1000000" step=".01" value="25" required></label>
+          </div>
+          <fieldset class="gear-source-pills">
+            <legend>Gear sources</legend>
+            <label><input id="gearAH" type="checkbox" checked> Auction House</label>
+            <label><input id="gearCraft" type="checkbox" checked> Crafting</label>
+            <label><input id="gearDungeon" type="checkbox"> Dungeons</label>
+          </fieldset>
+          <details id="gearAdvanced" class="gear-advanced">
+            <summary>Advanced options <span>Target level, secondary spec, stat focus</span></summary>
+            <div class="gear-advanced-grid">
+              <label>Target level <input id="gearTarget" type="number" min="1" max="60" step="1" placeholder="Same as current"></label>
+              <label>Secondary spec <select id="gearSecondarySpec"></select></label>
+          <div class="gear-focus-controls">
+            <label class="leveling-check"><input id="gearFocusMain" type="checkbox" aria-controls="gearMainStatWrap"> Focus main spec on one stat</label>
+            <label id="gearMainStatWrap" hidden>Main stat focus <select id="gearMainStat" disabled></select></label>
+          </div>
+          <div id="gearSecondaryFocusControls" class="gear-focus-controls" hidden>
+            <label class="leveling-check"><input id="gearFocusSecondary" type="checkbox" aria-controls="gearSecondaryStatWrap"> Focus secondary spec on one stat</label>
+            <label id="gearSecondaryStatWrap" hidden>Secondary stat focus <select id="gearSecondaryStat" disabled></select></label>
+          </div>
+            <details class="gear-import"><summary>Import equipped gear with /simc</summary>
+              <label>Equipped gear export
+                <textarea id="gearInput" rows="4" placeholder="Paste your equipped gear export" maxlength="80000"></textarea>
+              </label>
+            </details>
+            </div>
+          </details>
+          <div class="gear-submit-row">
+            <button id="gearSubmit" class="btn-secondary" type="submit" disabled>Find upgrades</button>
+            <span class="leveling-note">Prices: US Alliance</span>
+          </div>
+        </form>
+        <p id="gearStatus" role="status" aria-live="polite" class="leveling-note"></p>
+        <details class="gear-about"><summary>How recommendations work</summary>
+          <p class="leveling-note">Rankings use gear stats, not a DPS simulation. Crafting prices cover materials only. Dungeon drops aren’t guaranteed or included in the gold total. Check weapon training in-game.</p>
+        </details>
+      </div>
+      <details id="gearEquipped" class="gear-equipped leveling-panel" hidden open>
+        <summary><strong>Equipped now</strong><span id="gearEquippedSubtitle"></span></summary>
+        <ul id="gearEquippedList" class="gear-equipped-list"></ul>
+      </details>
+      <div id="gearResults"></div>
+      <p class="leveling-note">Gear and dungeon sources: <a href="https://github.com/wowsims/forever/blob/9c28cd2e220fda3dd04c6506d3bd5140dc36827a/assets/database/db.json">WoWSims Forever</a> (MIT).</p>
     </section>
     </main>
     <footer class="footer">Parabellum · WoW Forever market estimates based on the most recent auction snapshot.</footer>
@@ -1256,6 +1394,7 @@
       renderMaterials();
       renderBoe();
       renderLookup();
+      enableGear();
       enableLeveling();
     }
 
@@ -1878,6 +2017,11 @@
     }
 
     function switchTab(tab) {
+      if(tab!=="gear")gearTipHide();
+      document.getElementById("gearSection").style.display = tab === "gear" ? "block" : "none";
+      document.getElementById("tabGearBtn").classList.toggle("active", tab === "gear");
+      document.getElementById("tabGearBtn").setAttribute("aria-pressed", String(tab === "gear"));
+      if (tab === "gear") initGear();
       document.getElementById("levelingSection").style.display = tab === "leveling" ? "block" : "none";
       document.getElementById("tabLevelingBtn").classList.toggle("active", tab === "leveling");
       document.getElementById("tabLevelingBtn").setAttribute("aria-pressed", String(tab === "leveling"));
@@ -2484,6 +2628,465 @@
         status.textContent = err instanceof RangeError ? err.message : "Couldn’t build a plan. Try reloading the page.";
       }
     });
+
+    let gearData=null,gearDungeonData=null,gearLoading=null,gearCharacter=null;
+    const gearEl=id=>document.getElementById(id);
+    for(const [key,id] of Object.entries(GearPlanner.classes)){
+      gearEl("gearClass").add(new Option(key[0].toUpperCase()+key.slice(1),id));
+    }
+    gearEl("gearClass").value="8";
+    function gearUpdateSpecs(){
+      const menu=gearEl("gearSpec"),prev=menu.value,select=gearEl("gearSecondarySpec");
+      const lastSecondary=select.value, specs=Object.keys(GearPlanner.specs[gearEl("gearClass").value]||{});
+      menu.replaceChildren(...specs.map(spec=>new Option(spec,spec)));
+      if(specs.includes(prev))menu.value=prev;
+      const options=specs.filter(spec=>spec!==menu.value);
+      select.replaceChildren(new Option("None",""),...options.map(spec=>new Option(spec,spec)));
+      if(options.includes(lastSecondary))select.value=lastSecondary;
+      gearUpdateFocus();
+    }
+    function gearUpdateFocus(){
+      const classId=Number(gearEl("gearClass").value);
+      const secondary=gearEl("gearSecondarySpec").value;
+      gearEl("gearSecondaryFocusControls").hidden=!secondary;
+      for(const [spec,toggleId,statId,wrapId] of [
+        [gearEl("gearSpec").value,"gearFocusMain","gearMainStat","gearMainStatWrap"],
+        [secondary,"gearFocusSecondary","gearSecondaryStat","gearSecondaryStatWrap"]
+      ]){
+        const toggle=gearEl(toggleId),menu=gearEl(statId),prev=menu.value;
+        const opts=GearPlanner.focusOptions(classId,spec);
+        menu.replaceChildren(...opts.map(([key,label])=>new Option(label,key)));
+        if(opts.some(([key])=>key===prev))menu.value=prev;
+        toggle.disabled=!opts.length;
+        const show=Boolean(opts.length&&toggle.checked);
+        gearEl(wrapId).hidden=!show;
+        menu.disabled=!show;
+      }
+    }
+    gearEl("gearSpec").addEventListener("change",gearUpdateSpecs);
+    for(const id of ["gearSecondarySpec","gearFocusMain","gearFocusSecondary"]){
+      gearEl(id).addEventListener("change",gearUpdateFocus);
+    }
+    gearEl("gearClass").addEventListener("change",gearUpdateSpecs);
+    gearUpdateSpecs();
+    function gearUseCharacter(char){
+      gearCharacter=char;
+      gearEl("gearClass").value=String(char.classId);
+      gearUpdateSpecs();
+      gearEl("gearLevel").value=String(char.level);
+      gearEl("gearTarget").value="";
+      gearEl("gearClass").disabled=true;
+      gearEl("gearLevel").readOnly=true;
+      gearEl("gearResetProfile").hidden=false;
+      renderGearEquipped(char);
+    }
+    gearEl("gearResetProfile").addEventListener("click",()=>{
+      gearCancelLookup();
+      gearTipHide();
+      gearCharacter=null;
+      gearEl("gearInput").value="";
+      gearEl("gearClass").disabled=false;
+      gearEl("gearLevel").readOnly=false;
+      gearEl("gearResetProfile").hidden=true;
+      renderGearEquipped();
+      gearEl("gearResults").replaceChildren();
+      gearEl("gearStatus").textContent="Choose your class and level to make a new plan.";
+    });
+    function enableGear(){
+      gearEl("gearSubmit").disabled=!gearData;
+      gearEl("gearExample").disabled=!gearData;
+    }
+    async function initGear(){
+      enableGear();
+      if(gearData||gearLoading)return;
+      const status=gearEl("gearStatus");
+      status.textContent="Loading the Forever equipment catalog…";
+      gearLoading=(async()=>{
+        try{
+          const data=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-items-${i}.json`).then(r=>{
+            if(!r.ok)throw new Error("Catalog unavailable");
+            return r.json();
+          })));
+          gearData=Object.assign({},...data.map(p=>p.items));
+          if(!gearData)throw new Error("Catalog unavailable");
+          gearDungeonData=await fetch("./gear-dungeons.json").then(r=>r.ok?r.json():null).catch(()=>null);
+          if(gearDungeonData?.catalog)gearData=Object.assign({},gearDungeonData.catalog,gearData);
+          const weaponData=await fetch("./gear-weapons.json").then(r=>r.ok?r.json():null).catch(()=>null);
+          if(weaponData?.catalog){
+            gearData=Object.assign({},gearData,weaponData.catalog);
+            if(gearDungeonData?.items)gearDungeonData.items=Object.assign({},gearDungeonData.items,weaponData.drops);
+          }
+          status.textContent="";
+          if(gearCharacter)renderGearEquipped(gearCharacter);
+          enableGear();
+        }catch{gearData=null;status.textContent="Couldn’t load the equipment catalog. Switch tabs and try again.";}
+        finally{gearLoading=null;}
+      })();
+      await gearLoading;
+    }
+    const GEAR_PROFILE_ORIGIN = "https://parabellum-gear-profile.raincoatsan.workers.dev";
+    let gearLookupRequest=null;
+    function gearCancelLookup(){
+      gearLookupRequest?.abort();
+      gearLookupRequest=null;
+      gearEl("gearArmoryForm").querySelector("button").disabled=false;
+      gearEl("gearLookupStatus").textContent="";
+    }
+    gearEl("gearArmoryForm").addEventListener("submit",async e=>{
+      e.preventDefault();
+      if(gearLookupRequest)return;
+      const status=gearEl("gearLookupStatus"),button=e.currentTarget.querySelector("button");
+      const name=gearEl("gearName").value.normalize("NFC").trim().replace(/\s+/g," ");
+      const region=gearEl("gearRegion").value;
+      if(!/^[\p{L}]{2,24} [\p{L}]{2,24}$/u.test(name)||!["us","eu"].includes(region)){
+        status.textContent="Enter your character’s first name and surname, then select US or EU.";
+        return;
+      }
+      const controller=new AbortController();
+      gearLookupRequest=controller;
+      let timedOut=false;
+      const timeout=setTimeout(()=>{timedOut=true;controller.abort();},20000);
+      button.disabled=true;
+      status.textContent="Loading the public Armory profile…";
+      try{
+        const query=new URLSearchParams({name,region});
+        const res=await fetch(GEAR_PROFILE_ORIGIN+"/profile?"+query,{
+          signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"
+        });
+        const j=await res.json();
+        if(gearLookupRequest!==controller)return;
+        if(res.status===404)throw new Error("Character not found. Check both names and the region. The Armory may only show characters from level 10 after logout.");
+        if(res.status===429)throw new Error("Too many lookups. Wait a minute and try again.");
+        if(!res.ok)throw new Error("Name lookup is temporarily unavailable. You can still plan with manual entry or an equipped-gear export.");
+        const equips=Object.fromEntries(Object.entries(j?.equips||{}).filter(([slot,id])=>GearPlanner.order.includes(slot)&&Number.isSafeInteger(id)&&id>0));
+        if(typeof j?.name!=="string"||j.name.length>60||!Number.isInteger(j.level)||j.level<1||j.level>60||!Object.values(GearPlanner.classes).includes(j.classId)||!Object.keys(equips).length){
+          throw new Error("The Armory didn’t return enough character data. You can still plan with manual entry.");
+        }
+        gearUseCharacter({name:j.name,level:j.level,classId:j.classId,equips,modified:Number(j.modified)||0});
+        gearTipHide();
+        gearEl("gearResults").replaceChildren();
+        gearEl("gearInput").value="";
+        status.textContent=`Loaded ${j.name}, level ${j.level}, with ${Object.keys(equips).length} equipped items. Choose your spec and click Find upgrades.`;
+      }catch(err){
+        if(gearLookupRequest!==controller)return;
+        const msg=timedOut?"The Armory took too long to respond. Try once more or use manual entry.":err instanceof TypeError||err instanceof SyntaxError?"Couldn’t reach the Armory lookup. You can still plan with manual entry.":err.message;
+        status.textContent=msg+(gearCharacter?` Still using ${gearCharacter.name}’s gear. Use manual class and level to clear it.`:"");
+      } finally {
+        clearTimeout(timeout);
+        if(gearLookupRequest===controller){
+          gearLookupRequest=null;
+          button.disabled=false;
+        }
+      }
+    });
+    gearEl("gearExample").addEventListener("click",()=>{
+      gearCancelLookup();
+      gearEl("gearInput").value="";
+      gearUseCharacter(GearPlanner.parseSimc('mage="Example Mage"\nlevel=40\nhead=,id=7048\nchest=,id=2572\nhands=,id=4310\nfeet=,id=2569\nmain_hand=,id=5201\nranged=,id=5207'));
+      gearEl("gearTarget").value="45";
+      gearEl("gearSpec").value="Fire";
+      gearUpdateSpecs();
+      gearEl("gearSecondarySpec").value="";
+      gearEl("gearFocusMain").checked=gearEl("gearFocusSecondary").checked=false;
+      gearUpdateFocus();
+      gearEl("gearDungeon").checked=true;
+      gearEl("gearForm").requestSubmit();
+    });
+    let gearTipActive=null,gearTipSequence=0,gearTipTimer=0;
+    function gearTipHide(){
+      window.clearTimeout(gearTipTimer);
+      if(!gearTipActive)return;
+      gearTipActive.tip.hidden=true;
+      gearTipActive=null;
+    }
+    function gearTipPosition(){
+      if(!gearTipActive)return;
+      const {tip,button}=gearTipActive,edge=8;
+      if(!button.isConnected||button.closest("[hidden]")){gearTipHide();return;}
+      const r=button.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+      const height=document.documentElement.clientHeight||window.innerHeight;
+      const width=document.documentElement.clientWidth||window.innerWidth;
+      const y=r.bottom+8+h<=height?r.bottom+8:r.top-8-h;
+      tip.style.left=Math.max(edge,Math.min(r.left,width-w-edge))+"px";
+      tip.style.top=Math.max(edge,Math.min(y,height-h-edge))+"px";
+    }
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"&&gearTipActive)gearTipHide();});
+    document.addEventListener("pointerdown",e=>{
+      if(gearTipActive&&!gearTipActive.button.contains(e.target)&&!gearTipActive.tip.contains(e.target))gearTipHide();
+    });
+    window.addEventListener("resize",gearTipPosition);
+    window.addEventListener("scroll",gearTipPosition,{passive:true,capture:true});
+    const gearTipEndpoint="https://www.foreverdb.app/data/v1/forever/tooltips/items/";
+    const gearFullTips=new Map();
+    const gearQuality=["#9d9d9d","#fff","#1eff00","#0070dd","#a335ee","#ff8000","#e6cc80"];
+    function gearFetchTip(id){
+      if(!Number.isSafeInteger(id)||id<=0)return Promise.resolve(null);
+      if(gearFullTips.has(id))return gearFullTips.get(id);
+      const pending=(async()=>{
+        try{
+          const r=await fetch(gearTipEndpoint+id+"?locale=enUS",{
+            credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(4500)
+          });
+          if(!r.ok)return null;
+          const data=await r.json();
+          return data?.type==="item"&&data.id===id&&Array.isArray(data.lines)&&data.lines.length?data:null;
+        }catch{return null;}
+      })();
+      gearFullTips.set(id,pending);
+      pending.then(data=>{if(!data)setTimeout(()=>{if(gearFullTips.get(id)===pending)gearFullTips.delete(id);},15000);});
+      return pending;
+    }
+    function gearRenderFullTip(tip,data,fallbackName){
+      const name=typeof data.name==="string"?data.name:fallbackName;
+      const title=levelingNode("strong",name);
+      title.style.color=gearQuality[data.quality]||"#fff";
+      const body=[title];
+      for(const detail of data.lines.slice(0,80)){
+        if(!detail||typeof detail.left!=="string")continue;
+        const right=typeof detail.right==="string"?detail.right:"";
+        const text=detail.left.slice(0,1500);
+        if(!text&&!right){body.push(levelingNode("span",undefined,"gear-tip-gap"));continue;}
+        const tone={effect:"gear-tip-effect",warning:"gear-tip-warning",muted:"gear-tip-muted"}[detail.tone]||"";
+        const row=levelingNode("span",undefined,"gear-tip-line"+(tone?" "+tone:""));
+        row.append(levelingNode("span",text));
+        if(right)row.append(levelingNode("span",right.slice(0,300)));
+        body.push(row);
+      }
+      if(Number.isSafeInteger(data.sellPrice)&&data.sellPrice>0)body.push(levelingNode("span","Sell Price: "+formatCopperPlain(data.sellPrice),"gear-tip-line"));
+      body.push(levelingNode("small","Base item · ForeverDB","gear-tip-source"));
+      tip.classList.add("is-forever");
+      tip.replaceChildren(...body);
+    }
+    function gearDisplayName(id){return gearData?.[id]?.[0]||auctionById.get(String(id))?.name||`Item #${id}`;}
+    function gearSlotLabel(slot){return slot.replaceAll("_"," ").replace(/(\d)$/," $1").replace(/^./,c=>c.toUpperCase());}
+    function renderGearEquipped(char){
+      gearTipHide();
+      const panel=gearEl("gearEquipped"),list=gearEl("gearEquippedList");
+      const worn=char?GearPlanner.order.filter(slot=>Number.isSafeInteger(char.equips?.[slot])&&char.equips[slot]>0):[];
+      panel.hidden=!worn.length;
+      list.replaceChildren();
+      if(!worn.length)return;
+      gearEl("gearEquippedSubtitle").textContent=`${char.name||"Imported character"} · ${worn.length} items`;
+      for(const slot of worn){
+        const id=char.equips[slot],row=levelingNode("li");
+        row.append(levelingNode("span",gearSlotLabel(slot),"gear-equipped-slot"),gearItemName(id,gearDisplayName(id)));
+        list.append(row);
+      }
+    }
+    function gearItemName(id,name){
+      const r=gearData?.[id]||[];
+      if(!Number.isSafeInteger(id)||id<=0)return levelingNode("strong",name);
+      const host=levelingNode("span"),button=levelingNode("button",name,"gear-item-trigger");
+      const tip=levelingNode("span",undefined,"gear-item-tip");
+      button.type="button";
+      tip.hidden=true;
+      tip.id="gear-item-tip-"+(++gearTipSequence);
+      tip.setAttribute("role","tooltip");
+      button.setAttribute("aria-describedby",tip.id);
+      const armor=["","Cloth","Leather","Mail","Plate"][r[2]],slot=GearPlanner.order[GearPlanner.types.indexOf(r[1])];
+      const meta=r[11], subtype=meta&&(GearPlanner.weaponLabels[meta[0]]||GearPlanner.rangedLabels[meta[2]]);
+      const placement=meta?.[1]===4?"Two-handed":meta?.[1]===3?"Off hand":meta?.[1]===2?"One hand":slot;
+      const detail=[placement?.replaceAll("_"," ").replace(/^(finger|trinket)\d$/,"$1"),armor||subtype].filter(Boolean);
+      tip.append(levelingNode("strong",name));
+      if(detail.length)tip.append(levelingNode("small",detail.map(t=>t[0].toUpperCase()+t.slice(1)).join(" · ")));
+      if(r[3]>0)tip.append(levelingNode("small","Requires level "+r[3]));
+      if(meta?.[3]>0)tip.append(levelingNode("small",meta[3]+" weapon DPS"+(meta[4]>0?" · "+meta[4]+" speed":"")));
+      const stats=Object.entries(r[9]||{}).filter(([key,value])=>GearPlanner.labels[key]&&Number.isFinite(value)&&value!==0);
+      if(stats.length){
+        const statBlock=levelingNode("span",undefined,"gear-item-tip-stats");
+        for(const [key,value] of stats){
+          const line=levelingNode("span",(value>0?"+":"")+value+" "+GearPlanner.labels[key]);
+          line.style.display="block";
+          statBlock.append(line);
+        }
+        tip.append(statBlock);
+      }else tip.append(levelingNode("small","No base stats available in this catalog."));
+      if(r[10]||r[6])tip.append(levelingNode("small","Set bonuses and special effects aren’t shown."));
+      tip.append(levelingNode("small","Catalog preview · Full tooltip requires an internet connection","gear-tip-source"));
+      function show(){
+        window.clearTimeout(gearTipTimer);
+        if(gearTipActive?.button===button)return;
+        gearTipHide();
+        gearTipActive={tip,button,pinned:false};
+        tip.hidden=false;
+        gearTipPosition();
+        if(!tip.classList.contains("is-forever"))gearFetchTip(id).then(data=>{
+          if(!data||gearTipActive?.button!==button)return;
+          gearRenderFullTip(tip,data,name);
+          if(name.startsWith("Item #")&&typeof data.name==="string")button.textContent=data.name;
+          gearTipPosition();
+        });
+      }
+      function leave(){
+        window.clearTimeout(gearTipTimer);
+        gearTipTimer=window.setTimeout(()=>{
+          if(gearTipActive?.button===button&&!gearTipActive.pinned&&document.activeElement!==button)gearTipHide();
+        },140);
+      }
+      for(const node of [button,tip]){
+        node.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch")show();});
+        node.addEventListener("pointerleave",leave);
+      }
+      button.addEventListener("focus",show);
+      button.addEventListener("blur",()=>{if(gearTipActive?.button===button)gearTipHide();});
+      button.addEventListener("click",()=>{
+        if(gearTipActive?.button===button&&gearTipActive.pinned){gearTipHide();return;}
+        show();
+        gearTipActive.pinned=true;
+      });
+      host.append(button,tip);
+      return host;
+    }
+    function renderGearDungeons(where,drops,spec,char,target,statFocus=null){
+      const panel=levelingNode("div",undefined,"leveling-panel");
+      panel.append(levelingNode("h3",`Dungeon loot · ${spec} · level ${char.level}${target>char.level?` → ${target}`:""}`));
+      panel.append(levelingNode("p","Up to three stat-ranked drops per slot. Suggested drops aren’t included in the shopping total. Level labels refer to the item; check dungeon access in-game.","leveling-note"));
+      if(statFocus)panel.append(levelingNode("p","Focused on "+GearPlanner.focusNames[statFocus]+".","leveling-note"));
+      const names=["","Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Rings","Trinkets","Main hand","Ranged","Off hand"];
+      if(!Object.keys(drops).length)panel.append(levelingNode("p","No qualifying drops were found in the available dungeon catalog.","leveling-note"));
+      const layout=levelingNode("div",undefined,"leveling-columns");
+      for(const [slot,rows] of Object.entries(drops)){
+        const group=levelingNode("div",undefined,"leveling-group"),list=levelingNode("ul",undefined,"leveling-list");
+        group.append(levelingNode("h4",names[slot]),list);
+        for(const row of rows){
+          const li=levelingNode("li");
+          const locations=row.locations.map(([dungeon,boss])=>boss?`${dungeon}: ${boss}`:dungeon).join(" · ");
+          li.append(gearItemName(row.id,gearData[row.id][0]),levelingNode("small",locations),levelingNode("small",`Requires level ${row.required}${row.wearNow?"":" · Plan ahead"}${row.clearsOffHand?" · Replaces both hand slots":slot==="15"?" · Needs a one-handed main weapon":""}`));
+          list.append(li);
+        }
+        layout.append(group);
+      }
+      panel.append(layout);
+      where.append(panel);
+    }
+    gearEl("gearForm").addEventListener("submit",e=>{
+      e.preventDefault();
+      const status=gearEl("gearStatus"),where=gearEl("gearResults");
+      gearTipHide();
+      where.replaceChildren();
+      try{
+        const text=gearEl("gearInput").value.trim();
+        const char=text?GearPlanner.parseSimc(text):gearCharacter||{
+          name: "", classId: Number(gearEl("gearClass").value), level: gearEl("gearLevel").valueAsNumber, equips:{}
+        };
+        const target=gearEl("gearTarget").value === "" ? char.level : gearEl("gearTarget").valueAsNumber;
+        if(text&&gearLookupRequest)gearCancelLookup();
+        if (text && (gearCharacter?.name!==char.name||gearCharacter?.level!==char.level||gearCharacter?.classId!==char.classId||JSON.stringify(gearCharacter?.equips)!==JSON.stringify(char.equips))) {
+          gearUseCharacter(char);
+          gearEl("gearTarget").value=target===char.level?"":String(target);
+        }
+        if(!gearData)throw new Error("The gear catalog is still loading.");
+        const useAH=gearEl("gearAH").checked,useCraft=gearEl("gearCraft").checked,useDungeon=gearEl("gearDungeon").checked;
+        if(!useAH&&!useCraft&&!useDungeon)throw new Error("Choose at least one gear source.");
+        const specs=[gearEl("gearSpec").value,gearEl("gearSecondarySpec").value].filter(Boolean);
+        if(!specs.length||new Set(specs).size!==specs.length||specs.some(spec=>!GearPlanner.specs[char.classId]?.[spec])) throw new Error("Choose a main spec and, if needed, a different secondary spec.");
+        if(useDungeon&&!gearDungeonData)throw new Error("The dungeon catalog couldn’t load. Reload or uncheck Dungeon drops to use the market sources.");
+        const market=Boolean((useAH||useCraft)&&marketDepth);
+        if(!market&&!useDungeon)throw new Error("Auction prices aren’t available. Dungeon picks do not need market prices.");
+        const budget=Math.round(gearEl("gearBudget").valueAsNumber*10000);
+        const ranked=new Map();
+        const views=specs.map((spec,i)=>{
+          const goal=GearPlanner.specs[char.classId][spec];
+          const focusOn=gearEl(i?"gearFocusSecondary":"gearFocusMain").checked;
+          const statFocus=focusOn?gearEl(i?"gearSecondaryStat":"gearMainStat").value:null;
+          const cacheKey=JSON.stringify([goal,statFocus]);
+          if(!ranked.has(cacheKey))ranked.set(cacheKey,{
+            drops:useDungeon?GearPlanner.dungeonPicks({catalog:gearData,sources:gearDungeonData.items,character:char,targetLevel:target,goal,statFocus}):null,
+            plan:market?GearPlanner.optimize({catalog:gearData,character:char,targetLevel:target,goal,statFocus,budget,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts,useCraft,useAH}):null
+          });
+          const panel=levelingNode("section");
+          panel.id=`gear-spec-result-${i}`;
+          panel.setAttribute("aria-label",`${i?"Secondary":"Main"} spec: ${spec}`);
+          const {plan,drops}=ranked.get(cacheKey);
+          if(plan)renderGearMarket(panel,plan,spec,char,target,budget,statFocus);
+          if(drops)renderGearDungeons(panel,drops,spec,char,target,statFocus);
+          return panel;
+        });
+        if(views.length>1){
+          const switches=levelingNode("div",undefined,"gear-actions");
+          switches.setAttribute("role","group");
+          switches.setAttribute("aria-label","View recommendations by spec");
+          const note=market?"Each spec uses the full budget on its own. These are alternative plans, not a combined shopping list.":"Each spec has its own dungeon recommendations.";
+          where.append(switches,levelingNode("p",note,"leveling-note"));
+          const buttons=specs.map((spec,i)=>{
+            const button=levelingNode("button",`${i?"Secondary":"Main"}: ${spec}`,"tab-btn");
+            button.type="button";
+            button.setAttribute("aria-controls",views[i].id);
+            switches.append(button);
+            return button;
+          });
+          function choose(i){
+            gearTipHide();
+            buttons.forEach((button,j)=>{
+              button.classList.toggle("active",i===j);
+              button.setAttribute("aria-pressed",String(i===j));
+              views[j].hidden=i!==j;
+            });
+          }
+          buttons.forEach((button,i)=>button.addEventListener("click",()=>choose(i)));
+          choose(0);
+        }
+        where.append(...views);
+        status.textContent=(useAH||useCraft)&&!market?"Auction prices aren’t available. Showing dungeon picks only.":market&&watchSnapshotPartial?"The latest auction snapshot is partial; some prices may be older.":"";
+      }catch(err){status.textContent=err.message||"Couldn’t build a gear plan.";}
+    });
+    function renderGearMarket(where,r,spec,char,target,budget,statFocus=null){
+        const upgrades=r.parts.filter(p=>p.mode!=="Keep");
+        const panel=levelingNode("div",undefined,"leveling-panel");
+        const className=Object.keys(GearPlanner.classes).find(k=>GearPlanner.classes[k]===char.classId);
+        const heading=char.name||className[0].toUpperCase()+className.slice(1);
+        panel.append(levelingNode("h3",`${heading} · ${spec} · level ${char.level}${target>char.level?` → ${target}`:""}`));
+        if (!Object.keys(char.equips||{}).length) panel.append(levelingNode("p","No gear imported. These are picks for your class and budget, not comparisons against your equipped gear.","leveling-note"));
+        const totals=levelingNode("div",undefined,"leveling-totals");
+        totals.append(levelingStat("Estimated spend",formatCopperPlain(r.cost)),levelingStat("Gold remaining",formatCopperPlain(budget-r.cost)),statFocus?levelingStat(GearPlanner.focusNames[statFocus],`${r.baseline.toLocaleString()} → ${r.score.toLocaleString()}`):levelingStat("Stat score gained",`+${(r.score-r.baseline).toFixed(1)}`));
+        panel.append(totals);
+        if(statFocus)panel.append(levelingNode("p",`Ranked by ${GearPlanner.focusNames[statFocus]} from gear only. Other stats may go down.`,"leveling-note"));
+        if(r.unknown||char.modified)panel.append(levelingNode("p","Some equipped stats may be missing from the comparison. Unknown items are not replaced; enchant, gem and random-suffix bonuses are not scored.","leveling-note"));
+        if(!upgrades.length)panel.append(levelingNode("p","No qualifying upgrades found at this budget and stat priority.","leveling-note"));
+        const columns=levelingNode("div",undefined,"leveling-columns"), route=levelingNode("div",undefined,"leveling-group"), basket=levelingNode("div",undefined,"leveling-group"), list=levelingNode("ul",undefined,"leveling-list");
+        route.append(levelingNode("h4","Recommended set"),list);
+        const name=gearDisplayName;
+        for(const part of r.parts){
+          const row=levelingNode("li"),cap=levelingNode("span",undefined,"leveling-caption"),id=part.id,identity=levelingNode("span",undefined,"leveling-identity");
+          const art=levelingNode("span",undefined,"leveling-icon"),icon=gearData[id]?.[8];
+          art.setAttribute("aria-hidden","true");
+          if(id&&/^[a-z0-9_-]+$/.test(icon||"")){
+            const img=levelingNode("img");img.alt="";img.loading="lazy";img.addEventListener("error",()=>img.remove(),{once:true});img.src=`https://render.worldofwarcraft.com/us/icons/56/${icon}.jpg`;art.append(img);
+          }
+          cap.append(id?gearItemName(id,name(id)):levelingNode("strong","Empty"),levelingNode("small",part.slot.replaceAll("_"," ").replace(/(\d)$/," $1")));
+          identity.append(art,cap);
+          row.append(identity,levelingNode("strong",part.mode,"leveling-cost"));
+          if(part.mode==="Unequip"){
+            row.append(levelingNode("small",`Remove ${name(part.old)} to equip the two-handed weapon above.`));
+          }else if(part.mode!=="Keep") {
+            const req=gearData[id]?.[3]||1;
+            const wearable=GearPlanner.slotEligible(gearData[id],char,part.slot);
+            const availability=wearable?"Wear now":`Plan ahead · not wearable at level ${char.level}`;
+            row.append(levelingNode("small",`${part.old?`Replaces ${name(part.old)} · `:""}${availability} · Item requires level ${req}${GearPlanner.twoHanded(gearData[id])?" · Two-handed":""} · ${formatCopperPlain(part.rough)} quoted individually`));
+          }
+          list.append(row);
+        }
+        basket.append(levelingNode("h4","Stats changed"));
+        const deltas=Object.entries(r.statDelta).filter(([,v])=>v).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+        const dl=levelingNode("ul",undefined,"leveling-list");
+        for(const [id,v] of deltas){const li=levelingNode("li");li.append(levelingNode("span",GearPlanner.labels[id]||id),levelingNode("strong",`${v>0?"+":""}${v}`,"leveling-cost"));dl.append(li);}
+        basket.append(dl);
+        if(upgrades.length){
+          const head=levelingNode("div",undefined,"leveling-group-heading");
+          const cp=levelingNode("button","Copy list","btn-secondary");cp.type="button";
+          head.append(levelingNode("h4","Shopping list"),cp);basket.append(head);
+          const ul=levelingNode("ul",undefined,"leveling-list"), lines=[];
+          for(const [id,qty] of Object.entries(r.purchaseMap)){
+            const line=`${qty} × ${name(id)}`;lines.push(line);
+            const li=levelingNode("li");
+            const btn=levelingNode("button",line,"leveling-material");btn.type="button";btn.addEventListener("click",()=>openAuctionChart(Number(id)));
+            li.append(btn);ul.append(li);
+          }
+          cp.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(lines.join("\n"));cp.textContent="Copied";}catch{cp.textContent="Couldn’t copy";}});
+          basket.append(ul);
+        }
+        columns.append(route,basket);panel.append(columns);where.prepend(panel);
+    }
 
     wireCrossMarket();
     wireMarketFlipsViews();
