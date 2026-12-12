@@ -403,8 +403,23 @@
     #gearSection .gear-equipped {margin-top:.8rem}
     #gearSection .gear-equipped summary span {color:#c4ad8d;margin-inline-start:.6rem;font-size:.82rem}
     #gearSection .gear-equipped-list {list-style:none;margin:.7rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12.5rem,100%),1fr));gap:.4rem}
-    #gearSection .gear-equipped-list li {background:#1b1510;border:1px solid #493a26;border-radius:.38rem;padding:.48rem .6rem;min-width:0}
-    #gearSection .gear-equipped-slot {display:block;color:#c0aa88;font-size:.75rem;margin-bottom:.13rem}
+    #gearSection .gear-equipped-list li {
+      --gear-rarity:#ac9473; display:flex; align-items:center; gap:.6rem; min-width:0;
+      background:linear-gradient(115deg,#2a2017,#19140f 70%); border:1px solid #493a26;
+      border-inline-start:2px solid var(--gear-rarity); border-radius:.42rem; padding:.52rem .6rem;
+    }
+    #gearSection .gear-equipped-list li:hover,#gearSection .gear-equipped-list li:focus-within {border-color:var(--gear-rarity)}
+    #gearSection .gear-equipped-slot {display:block;color:#c4ad8d;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;margin-bottom:.12rem}
+    #gearSection .gear-equipped-caption {min-width:0}
+    #gearSection .gear-equipped-caption .gear-item-trigger {color:var(--gear-rarity);overflow-wrap:anywhere}
+    #gearSection .gear-equipped-icon {
+      width:2.2rem;height:2.2rem;flex:0 0 2.2rem;display:grid;place-items:center;
+      border:1px solid var(--gear-rarity);border-radius:.36rem;background:#100d0a;
+      color:var(--gear-rarity);font:700 .65rem var(--serif);letter-spacing:.07em;overflow:hidden
+    }
+    #gearSection .gear-equipped-icon img {width:100%;height:100%;object-fit:cover}
+    #gearSection .gear-gain-positive {color:var(--jade);font-weight:750}
+    #gearSection .gear-gain-negative {color:var(--rose);font-weight:700}
     @media(max-width:590px){
       #gearSection .gear-core-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
       #gearSection .gear-lookup-grid {grid-template-columns:minmax(0,1fr) minmax(4.4rem,.36fr)}
@@ -833,7 +848,7 @@
             <legend>Gear sources</legend>
             <label><input id="gearAH" type="checkbox" checked> Auction House</label>
             <label><input id="gearCraft" type="checkbox" checked> Crafting</label>
-            <label><input id="gearDungeon" type="checkbox"> Dungeons</label>
+            <label><input id="gearDungeon" type="checkbox"> Dungeon bosses</label>
             <label><input id="gearQuest" type="checkbox" aria-controls="gearQuestFactionWrap"> Quests</label>
           </fieldset>
           <div id="gearQuestFactionWrap" class="gear-core-fields" hidden>
@@ -863,7 +878,7 @@
         </form>
         <p id="gearStatus" role="status" aria-live="polite" class="leveling-note"></p>
         <details class="gear-about"><summary>How recommendations work</summary>
-          <p class="leveling-note">Rankings maximize your selected stat from gear only. Other stats may go down. This is not a DPS simulation. Crafting prices cover materials only. Dungeon drops aren’t guaranteed. Dungeon and quest rewards aren’t included in the gold total. Check weapon training in-game.</p>
+          <p class="leveling-note">Rankings maximize your selected stat from gear only. Other stats may go down. This is not a DPS simulation. Crafting prices cover materials only. Dungeon picks exclude trash and rare spawns. Regular boss drops still aren’t guaranteed. Dungeon and quest rewards aren’t included in the gold total. Check weapon training in-game.</p>
         </details>
       </div>
       <details id="gearEquipped" class="gear-equipped leveling-panel" hidden open>
@@ -2785,6 +2800,19 @@
       gearEl("gearResults").replaceChildren();
       gearEl("gearStatus").textContent="Choose your class and level to make a new plan.";
     });
+    function regularDungeonDrops(policy,...pools){
+      if(policy?.version!==1||!policy.regular||!Object.keys(policy.regular).length)throw Error("Missing boss catalog.");
+      const result=Object.create(null);
+      for(const pool of pools)for(const [id,rows] of Object.entries(pool||{})){
+        for(const row of rows){
+          const [dungeon,boss]=row, name=boss?.trim();
+          if(!name||!Object.hasOwn(policy.regular,dungeon)||!policy.regular[dungeon].includes(name))continue;
+          if(!(result[id]||[]).some(([zone,other])=>zone===dungeon&&other===name))
+            (result[id]??=[]).push([dungeon,name]);
+        }
+      }
+      return result;
+    }
     function enableGear(){
       gearEl("gearSubmit").disabled=!gearData;
       gearEl("gearExample").disabled=!gearData;
@@ -2805,9 +2833,14 @@
           gearDungeonData=await fetch("./gear-dungeons.json").then(r=>r.ok?r.json():null).catch(()=>null);
           if(gearDungeonData?.catalog)catalog=Object.assign({},gearDungeonData.catalog,catalog);
           const weaponData=await fetch("./gear-weapons.json").then(r=>r.ok?r.json():null).catch(()=>null);
-          if(weaponData?.catalog){
-            catalog=Object.assign({},catalog,weaponData.catalog);
-            if(gearDungeonData?.items)gearDungeonData.items=Object.assign({},gearDungeonData.items,weaponData.drops);
+          if(weaponData?.catalog)catalog=Object.assign({},catalog,weaponData.catalog);
+          if(gearDungeonData?.items||weaponData?.drops){
+            try{
+              const res=await fetch("./gear-dungeon-bosses.json?v=1");
+              if(!res.ok)throw new Error();
+              const items=regularDungeonDrops(await res.json(),gearDungeonData?.items,weaponData?.drops);
+              gearDungeonData={items};
+            }catch{gearDungeonData=null;}
           }
           const shards=await Promise.all(Array.from({length:8},(_,i)=>fetch(`./gear-forever-${i}.json?v=1`).then(r=>{
             if(!r.ok)throw new Error("Forever gear stats are unavailable");
@@ -2955,11 +2988,25 @@
       panel.hidden=!worn.length;
       list.replaceChildren();
       if(!worn.length)return;
-      gearEl("gearEquippedSubtitle").textContent=`${char.name||"Imported character"} · ${worn.length} items`;
+      gearEl("gearEquippedSubtitle").textContent=`${char.name||"Imported character"} · Level ${char.level} · ${worn.length} equipped`;
+      const tints=["#a8a39b","#eee7db","#96d593","#79baff","#c299f1","#f1ad65","#e6cc80"];
+      const initials={head:"HD",neck:"NK",shoulder:"SH",back:"BK",chest:"CH",wrist:"WR",hands:"GL",waist:"BT",legs:"LG",feet:"FT",finger1:"R1",finger2:"R2",trinket1:"T1",trinket2:"T2",main_hand:"MH",off_hand:"OH",ranged:"RG"};
       for(const slot of worn){
-        const id=char.equips[slot],row=levelingNode("li");
-        row.append(levelingNode("span",gearSlotLabel(slot),"gear-equipped-slot"),gearItemName(id,gearDisplayName(id)));
-        list.append(row);
+        const id=char.equips[slot],row=levelingNode("li"),item=gearData?.[id];
+        const art=levelingNode("span",initials[slot],"gear-equipped-icon");
+        art.setAttribute("aria-hidden","true");
+        row.style.setProperty("--gear-rarity",tints[item?.[12]?.[1]]||"#c3ae8f");
+        const icon=item?.[8];
+        if(/^[a-z0-9_-]+$/.test(icon||"")){
+          const img=levelingNode("img");
+          img.alt="";img.loading="lazy";img.decoding="async";
+          img.addEventListener("error",()=>{art.textContent=initials[slot];},{once:true});
+          img.src=`https://render.worldofwarcraft.com/us/icons/56/${icon}.jpg`;
+          art.replaceChildren(img);
+        }
+        const caption=levelingNode("div",undefined,"gear-equipped-caption");
+        caption.append(levelingNode("span",gearSlotLabel(slot),"gear-equipped-slot"),gearItemName(id,gearDisplayName(id)));
+        row.append(art,caption);list.append(row);
       }
     }
     function gearItemName(id,name){
@@ -3034,7 +3081,7 @@
         const focuses=[gearEl("gearMainStat").value,gearEl("gearSecondaryStat").value].filter(Boolean);
         const allowed=new Set(GearPlanner.classFocusOptions(char.classId).map(([key])=>key));
         if(!focuses.length||new Set(focuses).size!==focuses.length||focuses.some(key=>!allowed.has(key))) throw new Error("Choose a main stat that fits your class and, if needed, a different secondary stat.");
-        if(useDungeon&&!gearDungeonData)throw new Error("The dungeon catalog couldn’t load. Reload or uncheck Dungeon drops to use the market sources.");
+        if(useDungeon&&!gearDungeonData)throw new Error("The dungeon catalog couldn’t load. Reload or uncheck Dungeon bosses to use the other sources.");
         const market=Boolean((useAH||useCraft)&&marketDepth);
         if(!market&&!useDungeon&&!useQuest)throw new Error("Auction prices aren’t available. Dungeon and quest picks do not need market prices.");
         const budget=Math.round(gearEl("gearBudget").valueAsNumber*10000);
@@ -3099,7 +3146,15 @@
         totals.append(levelingStat(focusLabel,equipped?`${fmt(r.baseline)} → ${fmt(r.score)}`:fmt(r.score)));
         const gain=GearPlanner.relativeGain(r.baseline,r.score);
         const signed=n=>(n>0?"+":"")+n.toLocaleString(undefined,{maximumFractionDigits:1});
-        if(equipped)totals.append(levelingStat("Stat gain",`${signed(gain.delta)}${gain.percent===null||r.unknown?"":` (${signed(gain.percent)}%)`}`));
+        const percentNode=n=>levelingNode("span",`${signed(n)}%`,n>0?"gear-gain-positive":n<0?"gear-gain-negative":"");
+        function appendPercent(el,n){
+          el.append(document.createTextNode(" ("),percentNode(n),document.createTextNode(")"));
+        }
+        if(equipped){
+          const tile=levelingStat("Stat gain",signed(gain.delta));
+          if(gain.percent!==null&&!r.unknown)appendPercent(tile.querySelector("strong"),gain.percent);
+          totals.append(tile);
+        }
         if(market)totals.append(levelingStat("Estimated spend",formatCopperPlain(r.cost)));
         panel.append(totals);
         panel.append(levelingNode("p","Ranked by your selected stat from gear only. Other stats may go down.","leveling-note"));
@@ -3136,7 +3191,13 @@
             row.append(levelingNode("small",detail+(isDrop||isQuest?"":` · ${formatCopperPlain(part.rough)} quoted individually`)));
             if(equipped){
               const change=GearPlanner.focusGain(gearData,char,statFocus,part,removed);
-              if(change)row.append(levelingNode("small",`${signed(change.delta)} ${focusLabel}${change.percent!==null?` (${signed(change.percent)}%)`:change.delta?" · no previous stat to compare":""}${removed.length?" · both hand slots":""}`));
+              if(change){
+                const line=levelingNode("small",`${signed(change.delta)} ${focusLabel}`);
+                if(change.percent!==null)appendPercent(line,change.percent);
+                else if(change.delta)line.append(" · no previous stat to compare");
+                if(removed.length)line.append(" · both hand slots");
+                row.append(line);
+              }
             }
             if(quest){
               const q=levelingNode("a",quest[0]);
