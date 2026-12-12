@@ -363,7 +363,7 @@
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
-  <script src="./gear-planner.js?v=quests-percent-1"></script>
+  <script src="./gear-planner.js?v=observed-mantle-1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2857,6 +2857,11 @@
             extra=equipped[0].count;
           }catch{
             gearData=audited;
+          }
+          const expanded=GearPlanner.withObservedEquipped(gearData,shards[0].build);
+          if(expanded!==gearData){
+            gearData=expanded;
+            extra++;
           }
           const stats=shards[0].counts;
           status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries.`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Some equipped items outside the main catalog may be unavailable.");

@@ -170,3 +170,20 @@ test("quest reward index is valid and joins to verified named gear",()=>{
   assert.ok(Object.keys(index.items).length<=index.gearRewardItems);
   assert.ok(index.quests[1053]);
 });
+
+test("observed Fairywing Mantle adds four healing and damage without becoming a candidate",()=>{
+  const items=gp.withObservedEquipped({}, "1.60.1.71346");
+  const tooltip=gp.catalogTooltip(9536,items[9536]);
+  assert.equal(tooltip.name,"Fairywing Mantle");
+  for(const line of ["+33 Armor","+1 Stamina","+6 Intellect","Equip: +4 Spell Healing","Equip: +4 Spell Damage"]){
+    assert.ok(tooltip.lines.some(x=>x.left===line),line);
+  }
+  for(const statFocus of ["4","5"]){
+    const base={catalog:items,character:{classId:5,level:40,equips:{shoulder:9536}},statFocus,budget:0};
+    assert.equal(gp.optimize(base).baseline,4);
+    assert.equal(gp.optimize({...base,character:{classId:5,level:40},dungeonSources:{9536:[["Gnomeregan","Test"]]}}).score,0);
+  }
+  const existing={9536:items[9536]};
+  assert.equal(gp.withObservedEquipped(existing,"1.60.1.71346"),existing);
+  assert.equal(gp.withObservedEquipped({},"unmatched-build")[9536],undefined);
+});

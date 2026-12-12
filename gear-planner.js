@@ -353,6 +353,16 @@
     }
     return updated;
   }
+  // Server-sent items missing from the frozen client/sim catalog. These
+  // observations are only used for equipped comparisons, never acquisition.
+  // https://guide.wow4ever.se/en/items/9536 (Forever Scout server cache)
+  // https://foreverbase.org/en/db/item/9536/ (+4 applies to damage and healing)
+  function withObservedEquipped(catalog,build){
+    if(build!=="1.60.1.71346"||catalog[9536]?.[12]?.[0])return catalog;
+    const mantle=["Fairywing Mantle",3,1,0,-1,false,0,false,"",
+      {2:1,3:6,4:4,5:4,27:33},false,null,[3,2,32,0,0,"Binds when picked up",1956,0,build,true]];
+    return Object.assign(Object.create(null),catalog,{9536:mantle});
+  }
   const unverified=r=>r?.[12]?.[0]===0;
   function catalogTooltip(id,r){
     if(!r?.[12]?.[0])return null;
@@ -398,7 +408,7 @@
     const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
     return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
