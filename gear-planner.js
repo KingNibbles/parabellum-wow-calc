@@ -39,10 +39,15 @@
     if(classId===11&&spec==="Feral (Cat)")preferred.unshift(16);
     return [...new Set([...preferred,...allowed])].filter(k=>allowed.has(k)).map(k=>[String(k),focusNames[k]]);
   }
+  function classFocusOptions(classId){
+    const classSpecs=Object.keys(specs[classId]||{});
+    return [...new Map(classSpecs.flatMap(spec=>focusOptions(classId,spec)))];
+  }
+  const hasFocus=value=>value!==null&&value!==undefined&&value!=="";
   function scoring(goal,statFocus,classId){
-    if(statFocus===null||statFocus===undefined||statFocus==="")return weights[goal];
+    if(!hasFocus(statFocus))return weights[goal];
     const key=String(statFocus);
-    if(!Object.keys(specs[classId]||{}).some(spec=>focusOptions(classId,spec).some(([id])=>id===key))){
+    if(!classFocusOptions(classId).some(([id])=>id===key)){
       throw new Error("Choose a stat that fits your character’s class.");
     }
     // A school focus includes generic Spell Damage, which also applies to that school.
@@ -111,7 +116,7 @@
   function itemScore(r,weights,goal,char,slot,statFocus=null){
     if(unverified(r))return 0;
     const raw=score(r,weights), dps=r?.[11]?.[3]||0;
-    if(!dps||(statFocus!==null&&statFocus!==undefined&&statFocus!==""))return raw;
+    if(!dps||hasFocus(statFocus))return raw;
     if(slot==="ranged")return raw+dps*(char.classId===3?2:r[11][2]===5?.20:0);
     if(char.classId===11||char.classId===3)return raw;
     if(["Agility damage","Strength damage","Survivability"].includes(goal))return raw+dps*(slot==="off_hand"?.60:1.50);
@@ -120,7 +125,7 @@
   function add(map,id,n){map[id]=(map[id]||0)+n}
   const isRepeat=(slot)=>/^(finger|trinket)/.test(slot);
   function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, dungeonSources=null, width=100}) {
-    if (!Number.isSafeInteger(budget)||budget<0||!weights[goal]||!armor[character?.classId]) throw new Error("Choose a valid character, scoring goal, and gold budget.");
+    if (!Number.isSafeInteger(budget)||budget<0||(!hasFocus(statFocus)&&!Object.hasOwn(weights,goal))||!armor[character?.classId]) throw new Error("Choose a valid character, stat focus, and gold budget.");
     if (!Number.isInteger(character.level)||character.level<1||character.level>60) throw new Error("Choose a current level from 1 to 60.");
     if (!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Target level must be between your current level and 60.");
     const target={...character,level:targetLevel};
@@ -238,7 +243,7 @@
     return {...best,baseline,statDelta,purchaseMap,unknown:kept.filter(x=>x.id&&(!x.r||unverified(x.r))).length};
   }
   function dungeonPicks({catalog, sources, character, targetLevel=character.level, goal, statFocus=null, perSlot=3}) {
-    if(!armor[character.classId]||!weights[goal]||!Number.isInteger(character.level)||character.level<1||!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Check your class, spec and level range.");
+    if(!armor[character.classId]||(!hasFocus(statFocus)&&!Object.hasOwn(weights,goal))||!Number.isInteger(character.level)||character.level<1||!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Check your class, stat focus, and level range.");
     const target={...character,level:targetLevel},w=scoring(goal,statFocus,character.classId),out={};
     for(const [key,locations] of Object.entries(sources||{})){
       const id=Number(key),r=catalog[id];
@@ -348,7 +353,7 @@
     });
     return plans;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);

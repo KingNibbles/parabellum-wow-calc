@@ -360,14 +360,12 @@
     .gear-source-set .leveling-list { margin-top:6px; }
     .gear-source-set .leveling-list li { gap:3px; }
   </style>
-  <script src="./gear-planner.js?v=forever-equipped-1"></script>
+  <script src="./gear-planner.js?v=stat-focus-1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
     #gearSection details{margin:.6rem 0}
     #gearSection details summary{cursor:pointer}
-    #gearSection .gear-focus-controls{display:grid;gap:.35rem;align-content:start}
-    #gearSection .gear-focus-controls select{max-width:100%}
     #gearSection .gear-start {display:grid;gap:1rem}
     #gearSection .gear-head {display:flex;justify-content:space-between;align-items:flex-start;gap:.85rem}
     #gearSection .gear-head h2 {margin:.25rem 0;font-size:clamp(1.4rem,3vw,1.95rem)}
@@ -815,7 +813,7 @@
           <div class="gear-core-fields">
             <label>Class <select id="gearClass"></select></label>
             <label>Level <input id="gearLevel" type="number" min="1" max="60" step="1" value="25" required></label>
-            <label>Main spec <select id="gearSpec" required></select></label>
+            <label>Main stat focus <select id="gearMainStat" required></select></label>
             <label>Budget (gold) <input id="gearBudget" type="number" min="0" max="1000000" step=".01" value="25" required></label>
           </div>
           <fieldset class="gear-source-pills">
@@ -825,18 +823,10 @@
             <label><input id="gearDungeon" type="checkbox"> Dungeons</label>
           </fieldset>
           <details id="gearAdvanced" class="gear-advanced">
-            <summary>Advanced options <span>Target level, secondary spec, stat focus</span></summary>
+            <summary>Advanced options <span>Target level, secondary stat, gear import</span></summary>
             <div class="gear-advanced-grid">
               <label>Target level <input id="gearTarget" type="number" min="1" max="60" step="1" placeholder="Same as current"></label>
-              <label>Secondary spec <select id="gearSecondarySpec"></select></label>
-          <div class="gear-focus-controls">
-            <label class="leveling-check"><input id="gearFocusMain" type="checkbox" aria-controls="gearMainStatWrap"> Focus main spec on one stat</label>
-            <label id="gearMainStatWrap" hidden>Main stat focus <select id="gearMainStat" disabled></select></label>
-          </div>
-          <div id="gearSecondaryFocusControls" class="gear-focus-controls" hidden>
-            <label class="leveling-check"><input id="gearFocusSecondary" type="checkbox" aria-controls="gearSecondaryStatWrap"> Focus secondary spec on one stat</label>
-            <label id="gearSecondaryStatWrap" hidden>Secondary stat focus <select id="gearSecondaryStat" disabled></select></label>
-          </div>
+              <label>Secondary stat focus <select id="gearSecondaryStat"></select></label>
             <details class="gear-import"><summary>Import equipped gear with /simc</summary>
               <label>Equipped gear export
                 <textarea id="gearInput" rows="4" placeholder="Paste your equipped gear export" maxlength="80000"></textarea>
@@ -851,7 +841,7 @@
         </form>
         <p id="gearStatus" role="status" aria-live="polite" class="leveling-note"></p>
         <details class="gear-about"><summary>How recommendations work</summary>
-          <p class="leveling-note">Rankings use gear stats, not a DPS simulation. Crafting prices cover materials only. Dungeon drops aren’t guaranteed or included in the gold total. Check weapon training in-game.</p>
+          <p class="leveling-note">Rankings maximize your selected stat from gear only. Other stats may go down. This is not a DPS simulation. Crafting prices cover materials only. Dungeon drops aren’t guaranteed or included in the gold total. Check weapon training in-game.</p>
         </details>
       </div>
       <details id="gearEquipped" class="gear-equipped leveling-panel" hidden open>
@@ -2639,44 +2629,26 @@
       gearEl("gearClass").add(new Option(key[0].toUpperCase()+key.slice(1),id));
     }
     gearEl("gearClass").value="8";
-    function gearUpdateSpecs(){
-      const menu=gearEl("gearSpec"),prev=menu.value,select=gearEl("gearSecondarySpec");
-      const lastSecondary=select.value, specs=Object.keys(GearPlanner.specs[gearEl("gearClass").value]||{});
-      menu.replaceChildren(...specs.map(spec=>new Option(spec,spec)));
-      if(specs.includes(prev))menu.value=prev;
-      const options=specs.filter(spec=>spec!==menu.value);
-      select.replaceChildren(new Option("None",""),...options.map(spec=>new Option(spec,spec)));
-      if(options.includes(lastSecondary))select.value=lastSecondary;
-      gearUpdateFocus();
-    }
-    function gearUpdateFocus(){
+    let gearFocusClass=null;
+    function gearUpdateStatMenus(){
       const classId=Number(gearEl("gearClass").value);
-      const secondary=gearEl("gearSecondarySpec").value;
-      gearEl("gearSecondaryFocusControls").hidden=!secondary;
-      for(const [spec,toggleId,statId,wrapId] of [
-        [gearEl("gearSpec").value,"gearFocusMain","gearMainStat","gearMainStatWrap"],
-        [secondary,"gearFocusSecondary","gearSecondaryStat","gearSecondaryStatWrap"]
-      ]){
-        const toggle=gearEl(toggleId),menu=gearEl(statId),prev=menu.value;
-        const opts=GearPlanner.focusOptions(classId,spec);
-        menu.replaceChildren(...opts.map(([key,label])=>new Option(label,key)));
-        if(opts.some(([key])=>key===prev))menu.value=prev;
-        toggle.disabled=!opts.length;
-        const show=Boolean(opts.length&&toggle.checked);
-        gearEl(wrapId).hidden=!show;
-        menu.disabled=!show;
-      }
+      const main=gearEl("gearMainStat"),secondary=gearEl("gearSecondaryStat");
+      const prev=gearFocusClass===classId?main.value:"",lastSecondary=gearFocusClass===classId?secondary.value:"";
+      const options=GearPlanner.classFocusOptions(classId);
+      main.replaceChildren(...options.map(([key,label])=>new Option(label,key)));
+      if(options.some(([key])=>key===prev))main.value=prev;
+      const alternatives=options.filter(([key])=>key!==main.value);
+      secondary.replaceChildren(new Option("None",""),...alternatives.map(([key,label])=>new Option(label,key)));
+      if(alternatives.some(([key])=>key===lastSecondary))secondary.value=lastSecondary;
+      gearFocusClass=classId;
     }
-    gearEl("gearSpec").addEventListener("change",gearUpdateSpecs);
-    for(const id of ["gearSecondarySpec","gearFocusMain","gearFocusSecondary"]){
-      gearEl(id).addEventListener("change",gearUpdateFocus);
-    }
-    gearEl("gearClass").addEventListener("change",gearUpdateSpecs);
-    gearUpdateSpecs();
+    gearEl("gearMainStat").addEventListener("change",gearUpdateStatMenus);
+    gearEl("gearClass").addEventListener("change",gearUpdateStatMenus);
+    gearUpdateStatMenus();
     function gearUseCharacter(char){
       gearCharacter=char;
       gearEl("gearClass").value=String(char.classId);
-      gearUpdateSpecs();
+      gearUpdateStatMenus();
       gearEl("gearLevel").value=String(char.level);
       gearEl("gearTarget").value="";
       gearEl("gearClass").disabled=true;
@@ -2787,7 +2759,7 @@
         gearTipHide();
         gearEl("gearResults").replaceChildren();
         gearEl("gearInput").value="";
-        status.textContent=`Loaded ${j.name}, level ${j.level}, with ${Object.keys(equips).length} equipped items. Choose your spec and click Find upgrades.`;
+        status.textContent=`Loaded ${j.name}, level ${j.level}, with ${Object.keys(equips).length} equipped items. Choose your main stat and click Find upgrades.`;
       }catch(err){
         if(gearLookupRequest!==controller)return;
         const msg=timedOut?"The Armory took too long to respond. Try once more or use manual entry.":err instanceof TypeError||err instanceof SyntaxError?"Couldn’t reach the Armory lookup. You can still plan with manual entry.":err.message;
@@ -2805,11 +2777,9 @@
       gearEl("gearInput").value="";
       gearUseCharacter(GearPlanner.parseSimc('mage="Example Mage"\nlevel=40\nhead=,id=7048\nchest=,id=2572\nhands=,id=4310\nfeet=,id=2569\nmain_hand=,id=5201\nranged=,id=5207'));
       gearEl("gearTarget").value="45";
-      gearEl("gearSpec").value="Fire";
-      gearUpdateSpecs();
-      gearEl("gearSecondarySpec").value="";
-      gearEl("gearFocusMain").checked=gearEl("gearFocusSecondary").checked=false;
-      gearUpdateFocus();
+      gearEl("gearMainStat").value="7";
+      gearEl("gearSecondaryStat").value="";
+      gearUpdateStatMenus();
       gearEl("gearDungeon").checked=true;
       gearEl("gearForm").requestSubmit();
     });
@@ -2919,9 +2889,9 @@
       host.append(button,tip);
       return host;
     }
-    function renderGearDungeons(where,drops,spec,char,target,statFocus=null){
+    function renderGearDungeons(where,drops,focusLabel,char,target,statFocus=null){
       const panel=levelingNode("div",undefined,"leveling-panel");
-      panel.append(levelingNode("h3",`Dungeon loot · ${spec} · level ${char.level}${target>char.level?` → ${target}`:""}`));
+      panel.append(levelingNode("h3",`Dungeon loot · ${focusLabel} · level ${char.level}${target>char.level?` → ${target}`:""}`));
       panel.append(levelingNode("p","Up to three stat-ranked drops per slot. Suggested drops aren’t included in the shopping total. Level labels refer to the item; check dungeon access in-game.","leveling-note"));
       if(statFocus)panel.append(levelingNode("p","Focused on "+GearPlanner.focusNames[statFocus]+".","leveling-note"));
       const names=["","Head","Neck","Shoulder","Back","Chest","Wrist","Hands","Waist","Legs","Feet","Rings","Trinkets","Main hand","Ranged","Off hand"];
@@ -2962,44 +2932,35 @@
         if(!gearData)throw new Error("The gear catalog is still loading.");
         const useAH=gearEl("gearAH").checked,useCraft=gearEl("gearCraft").checked,useDungeon=gearEl("gearDungeon").checked;
         if(!useAH&&!useCraft&&!useDungeon)throw new Error("Choose at least one gear source.");
-        const specs=[gearEl("gearSpec").value,gearEl("gearSecondarySpec").value].filter(Boolean);
-        if(!specs.length||new Set(specs).size!==specs.length||specs.some(spec=>!GearPlanner.specs[char.classId]?.[spec])) throw new Error("Choose a main spec and, if needed, a different secondary spec.");
+        const focuses=[gearEl("gearMainStat").value,gearEl("gearSecondaryStat").value].filter(Boolean);
+        const allowed=new Set(GearPlanner.classFocusOptions(char.classId).map(([key])=>key));
+        if(!focuses.length||new Set(focuses).size!==focuses.length||focuses.some(key=>!allowed.has(key))) throw new Error("Choose a main stat that fits your class and, if needed, a different secondary stat.");
         if(useDungeon&&!gearDungeonData)throw new Error("The dungeon catalog couldn’t load. Reload or uncheck Dungeon drops to use the market sources.");
         const market=Boolean((useAH||useCraft)&&marketDepth);
         if(!market&&!useDungeon)throw new Error("Auction prices aren’t available. Dungeon picks do not need market prices.");
         const budget=Math.round(gearEl("gearBudget").valueAsNumber*10000);
-        const ranked=new Map();
-        const views=specs.map((spec,i)=>{
-          const goal=GearPlanner.specs[char.classId][spec];
-          const focusOn=gearEl(i?"gearFocusSecondary":"gearFocusMain").checked;
-          const statFocus=focusOn?gearEl(i?"gearSecondaryStat":"gearMainStat").value:null;
-          const cacheKey=JSON.stringify([goal,statFocus]);
-          if(!ranked.has(cacheKey)){
-            const args={catalog:gearData,character:char,targetLevel:target,goal,statFocus,budget,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts};
-            const sources=GearPlanner.sourcePlans(args,{useAH,useCraft,dungeonSources:useDungeon?gearDungeonData.items:null});
-            ranked.set(cacheKey,{
-              sources,
-              drops:useDungeon?GearPlanner.dungeonPicks({catalog:gearData,sources:gearDungeonData.items,character:char,targetLevel:target,goal,statFocus}):null,
-              plan:market?(useAH&&useCraft?GearPlanner.optimize({...args,useCraft,useAH}):sources.auction||sources.crafting):null
-            });
-          }
+        const views=focuses.map((statFocus,i)=>{
+          const label=GearPlanner.focusNames[statFocus];
+          const args={catalog:gearData,character:char,targetLevel:target,statFocus,budget,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts};
+          const sources=GearPlanner.sourcePlans(args,{useAH,useCraft,dungeonSources:useDungeon?gearDungeonData.items:null});
+          const drops=useDungeon?GearPlanner.dungeonPicks({...args,sources:gearDungeonData.items}):null;
+          const plan=market?(useAH&&useCraft?GearPlanner.optimize({...args,useCraft,useAH}):sources.auction||sources.crafting):null;
           const panel=levelingNode("section");
-          panel.id=`gear-spec-result-${i}`;
-          panel.setAttribute("aria-label",`${i?"Secondary":"Main"} spec: ${spec}`);
-          const {plan,drops,sources}=ranked.get(cacheKey);
+          panel.id=`gear-focus-result-${i}`;
+          panel.setAttribute("aria-label",`${i?"Secondary":"Main"} stat focus: ${label}`);
           renderGearSourceGains(panel,sources,char,statFocus);
-          if(plan)renderGearMarket(panel,plan,spec,char,target,budget,statFocus);
-          if(drops)renderGearDungeons(panel,drops,spec,char,target,statFocus);
+          if(plan)renderGearMarket(panel,plan,label,char,target,budget,statFocus);
+          if(drops)renderGearDungeons(panel,drops,label,char,target,statFocus);
           return panel;
         });
         if(views.length>1){
           const switches=levelingNode("div",undefined,"gear-actions");
           switches.setAttribute("role","group");
-          switches.setAttribute("aria-label","View recommendations by spec");
-          const note=market?"Each spec uses the full budget on its own. These are alternative plans, not a combined shopping list.":"Each spec has its own dungeon recommendations.";
+          switches.setAttribute("aria-label","View recommendations by stat");
+          const note=market?"Each stat uses the full budget on its own. These are alternative plans, not a combined shopping list.":"Each stat has its own dungeon recommendations.";
           where.append(switches,levelingNode("p",note,"leveling-note"));
-          const buttons=specs.map((spec,i)=>{
-            const button=levelingNode("button",`${i?"Secondary":"Main"}: ${spec}`,"tab-btn");
+          const buttons=focuses.map((statFocus,i)=>{
+            const button=levelingNode("button",`${i?"Secondary":"Main"}: ${GearPlanner.focusNames[statFocus]}`,"tab-btn");
             button.type="button";
             button.setAttribute("aria-controls",views[i].id);
             switches.append(button);
@@ -3063,12 +3024,12 @@
       if(missing)panel.append(levelingNode("p",`${missing} equipped ${missing===1?"item has":"items have"} no verified stats and ${missing===1?"is":"are"} excluded from the baseline.`,"leveling-note"));
       where.append(panel);
     }
-    function renderGearMarket(where,r,spec,char,target,budget,statFocus=null){
+    function renderGearMarket(where,r,focusLabel,char,target,budget,statFocus=null){
         const upgrades=r.parts.filter(p=>p.mode!=="Keep");
         const panel=levelingNode("div",undefined,"leveling-panel");
         const className=Object.keys(GearPlanner.classes).find(k=>GearPlanner.classes[k]===char.classId);
         const heading=char.name||className[0].toUpperCase()+className.slice(1);
-        panel.append(levelingNode("h3",`${heading} · ${spec} · level ${char.level}${target>char.level?` → ${target}`:""}`));
+        panel.append(levelingNode("h3",`${heading} · ${focusLabel} · level ${char.level}${target>char.level?` → ${target}`:""}`));
         if (!Object.keys(char.equips||{}).length) panel.append(levelingNode("p","No gear imported. These are picks for your class and budget, not comparisons against your equipped gear.","leveling-note"));
         const totals=levelingNode("div",undefined,"leveling-totals");
         totals.append(levelingStat("Estimated spend",formatCopperPlain(r.cost)),levelingStat("Gold remaining",formatCopperPlain(budget-r.cost)),statFocus?levelingStat(GearPlanner.focusNames[statFocus],`${r.baseline.toLocaleString()} → ${r.score.toLocaleString()}`):levelingStat("Stat score gained",`+${(r.score-r.baseline).toFixed(1)}`));
