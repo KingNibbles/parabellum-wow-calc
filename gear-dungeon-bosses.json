@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "sources": [
+    "https://foreverdb.net/dungeons/overview",
+    "https://foreverdb.net/rares",
+    "https://foreverdb.net/dungeon/36-deadmines",
+    "https://foreverdb.net/guide/endgame-dungeons",
+    "https://foreverdb.net/guide/alcaz-prison",
+    "https://foreverdb.net/guide/blackmaw-hold",
+    "https://foreverdb.net/guide/shapers-terrace",
+    "https://foreverdb.net/guide/the-drowned-city",
+    "https://foreverdb.net/guide/krol-dok-stronghold",
+    "https://foreverbase.org/en/db/npc/258972/",
+    "https://foreverbase.org/en/db/instance/upper-blackrock-spire/"
+  ],
+  "policy": "Exact dungeon and boss labels audited against the listed encounter guides. Unconfirmed, trash, rare and randomly selected encounter sources are excluded.",
+  "regular": {
+    "Alcaz Prison": [
+      "Blazeroar",
+      "Katerina the Cleaner",
+      "Overseer Wrex",
+      "The Questioner",
+      "Tidemistress Ca'zass"
+    ],
+    "Blackfathom Deeps": [
+      "Aku'mai",
+      "Gelihast",
+      "Ghamoo-ra",
+      "Lady Sarevess",
+      "Lorgus Jett",
+      "Old Serra'kis",
+      "Twilight Lord Kelris"
+    ],
+    "Blackmaw Hold": [
+      "Blackmaw Behemoth",
+      "Bonesnout the Unbroken",
+      "Elder Shaman Bloodmane",
+      "Impaan the Imprisoner",
+      "Unbound Spirit",
+      "Varrox Bleakhoof",
+      "Withermaw"
+    ],
+    "Blackrock Depths": [
+      "Ambassador Flamelash",
+      "Bael'Gar",
+      "Emperor Dagran Thaurissan",
+      "Fineous Darkvire",
+      "General Angerforge",
+      "Golem Lord Argelmach",
+      "High Interrogator Gerstahn",
+      "Houndmaster Grebmar",
+      "Lord Roccor",
+      "Magmus",
+      "Phalanx",
+      "Plugger Spazzring",
+      "Princess Moira Bronzebeard",
+      "Pyromancer Loregrain",
+      "Theldren",
+      "Warder Stilgiss"
+    ],
+    "Blackrock Spire": [
+      "General Drakkisath",
+      "Gizrul the Slavener",
+      "Goraluk Anvilcrack",
+      "Gyth",
+      "Halycon",
+      "Highlord Omokk",
+      "Lord Valthalak",
+      "Mor Grayhoof",
+      "Mother Smolderweb",
+      "Overlord Wyrmthalak",
+      "Pyroguard Emberseer",
+      "Quartermaster Zigris",
+      "Shadow Hunter Vosh'gajin",
+      "Solakar Flamewreath",
+      "The Beast",
+      "Urok Doomhowl",
+      "War Master Voone",
+      "Warchief Rend Blackhand"
+    ],
+    "City of Dalaran": [
+      "Arcane Anomaly",
+      "Atrexis the Grave Knight",
+      "Fel Ancient",
+      "Lyn the Ignored",
+      "Mana Devourer",
+      "Shade of the Archmage",
+      "Unstable Sentinel"
+    ],
+    "Dire Maul": [
+      "Alzzin the Wildshaper",
+      "Captain Kromcrush",
+      "Guard Fengus",
+      "Guard Mol'dar",
+      "Guard Slip'kik",
+      "Hydrospawn",
+      "Illyanna Ravenoak",
+      "Immol'thar",
+      "Isalien",
+      "King Gordok",
+      "Lethtendris",
+      "Lord Hel'nurath",
+      "Magister Kalendris",
+      "Prince Tortheldrin",
+      "Stomper Kreeg",
+      "Tendris Warpwood",
+      "Zevrim Thornhoof"
+    ],
+    "Excavation Site: Wetlands": [
+      "Relic Guardian",
+      "Saltspine",
+      "Shadetooth"
+    ],
+    "Gnomeregan": [
+      "Crowd Pummeler 9-60",
+      "Electrocutioner 6000",
+      "Grubbis",
+      "Mekgineer Thermaplugg",
+      "Viscous Fallout"
+    ],
+    "Krol'dok Stronghold": [
+      "Nar'gurk",
+      "Slavecrusher Grox",
+      "Twilight Commander Zarmok"
+    ],
+    "Maraudon": [
+      "Celebras the Cursed",
+      "Landslide",
+      "Lord Vyletongue",
+      "Noxxion",
+      "Princess Theradras",
+      "Razorlash",
+      "Rotgrip",
+      "Tinkerer Gizlock"
+    ],
+    "Ragefire Chasm": [
+      "Bazzalan",
+      "Jergosh the Invoker",
+      "Oggleflint",
+      "Taragaman the Hungerer"
+    ],
+    "Razorfen Downs": [
+      "Amnennar the Coldbringer",
+      "Glutton",
+      "Mordresh Fire Eye",
+      "Plaguemaw the Rotting",
+      "Tuten'kash"
+    ],
+    "Razorfen Kraul": [
+      "Agathelos the Raging",
+      "Aggem Thorncurse",
+      "Charlga Razorflank",
+      "Death Speaker Jargba",
+      "Overlord Ramtusk",
+      "Roogug"
+    ],
+    "Ruins of Lordaeron": [
+      "Bjork",
+      "Rath'mael",
+      "The Abandoned",
+      "Viktor the Vile",
+      "Witherfang"
+    ],
+    "Scarlet Monastery": [
+      "Arcanist Doan",
+      "Bloodmage Thalnos",
+      "Herod",
+      "High Inquisitor Fairbanks",
+      "High Inquisitor Whitemane",
+      "Houndmaster Loksey",
+      "Interrogator Vishas",
+      "Scarlet Commander Mograine"
+    ],
+    "Scholomance": [
+      "Darkmaster Gandling",
+      "Doctor Theolen Krastinov",
+      "Instructor Malicia",
+      "Jandice Barov",
+      "Kirtonos the Herald",
+      "Kormok",
+      "Lady Illucia Barov",
+      "Lord Alexei Barov",
+      "Lorekeeper Polkelt",
+      "Marduk Blackpool",
+      "Ras Frostwhisper",
+      "Rattlegore",
+      "The Ravenian",
+      "Vectus"
+    ],
+    "Shadowfang Keep": [
+      "Archmage Arugal",
+      "Baron Silverlaine",
+      "Commander Springvale",
+      "Fenrus the Devourer",
+      "Odo the Blindwatcher",
+      "Razorclaw the Butcher",
+      "Rethilgore",
+      "Wolf Master Nandos"
+    ],
+    "Stratholme": [
+      "Archivist Galford",
+      "Balnazzar",
+      "Baron Rivendare",
+      "Baroness Anastari",
+      "Black Guard Swordsmith",
+      "Cannon Master Willey",
+      "Crimson Hammersmith",
+      "Ezra Grimm",
+      "Magistrate Barthilas",
+      "Maleki the Pallid",
+      "Malor the Zealous",
+      "Nerub'enkan",
+      "Postmaster Malown",
+      "Ramstein the Gorger",
+      "The Unforgiven",
+      "Timmy the Cruel"
+    ],
+    "The Deadmines": [
+      "Captain Greenskin",
+      "Cookie",
+      "Edwin VanCleef",
+      "Gilnid",
+      "Mr. Smite",
+      "Rhahk'Zor",
+      "Sneed",
+      "Sneed's Shredder"
+    ],
+    "The Drowned City": [
+      "Captain Dreadrise",
+      "Min'loth the Serpent",
+      "Var'Taka",
+      "Zul'Alai"
+    ],
+    "The Hall of Thanes": [
+      "Durgen Dirgehammer",
+      "Faldrim Anvilmar",
+      "Plunder"
+    ],
+    "The Shaper's Terrace": [
+      "Bolt",
+      "Cinder",
+      "Direhorn Matriarch",
+      "Nanaya",
+      "Snowtalon",
+      "Thunderhoof",
+      "Titanosaur",
+      "Venomridge",
+      "Vitrix"
+    ],
+    "The Stockade": [
+      "Bazil Thredd",
+      "Dextren Ward",
+      "Hamhock",
+      "Kam Deepfury",
+      "Targorr the Dread"
+    ],
+    "The Temple of Atal'Hakkar": [
+      "Atal'alarion",
+      "Avatar of Hakkar",
+      "Dreamscythe",
+      "Hazzas",
+      "Jammal'an the Prophet",
+      "Morphaz",
+      "Ogom the Wretched",
+      "Shade of Eranikus",
+      "Weaver"
+    ],
+    "Uldaman": [
+      "Ancient Stone Keeper",
+      "Archaedas",
+      "Baelog",
+      "Eric \\\"The Swift\\\"",
+      "Galgann Firehammer",
+      "Grimlok",
+      "Ironaya",
+      "Obsidian Sentinel",
+      "Olaf"
+    ],
+    "Wailing Caverns": [
+      "Kresh",
+      "Lady Anacondra",
+      "Lord Cobrahn",
+      "Lord Pythas",
+      "Lord Serpentis",
+      "Mutanus the Devourer",
+      "Skum",
+      "Verdan the Everliving"
+    ],
+    "Zul'Farrak": [
+      "Antu'sul",
+      "Chief Ukorz Sandscalp",
+      "Gahz'rilla",
+      "Hydromancer Velratha",
+      "Nekrum Gutchewer",
+      "Sergeant Bly",
+      "Shadowpriest Sezz'ziz",
+      "Theka the Martyr",
+      "Witch Doctor Zum'rah"
+    ]
+  }
+}
