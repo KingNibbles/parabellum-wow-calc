@@ -139,3 +139,34 @@ test("the winning set can mix sources without double counting budget or equipped
   assert.ok(r.parts.some(p=>p.id===10&&p.mode==="Buy"));
   assert.ok(r.parts.some(p=>p.id===11&&p.mode==="Craft / commission"));
 });
+
+test("percent gain uses the previous stat and does not divide by zero",()=>{
+  assert.deepEqual(gp.relativeGain(20,30),{delta:10,percent:50});
+  assert.deepEqual(gp.relativeGain(0,30),{delta:30,percent:null});
+  const withAudit=Object.fromEntries([6,7,8].map(id=>[id,Object.assign([...catalog[id]],{12:[2]})]));
+  const pct=gp.focusGain(withAudit,args.character,"4",{id:8,old:6,slot:"main_hand"},[{id:7,slot:"off_hand"}]);
+  assert.equal(pct.delta,15);
+  assert.ok(Math.abs(pct.percent-88.2352941176)<1e-8);
+  assert.equal(gp.focusGain(withAudit,args.character,"4",{id:8,old:99,slot:"main_hand"}),null);
+});
+test("quest rewards respect the target, faction, class, and pick-one cap",()=>{
+  const withAudit=(id,slot,amount)=>Object.assign(row("Quest reward "+id,slot,amount,false),{12:[2,0,0,0,0,"",0,0,"test",true]});
+  const questGear={10:withAudit(10,1,20),11:withAudit(11,2,19),12:withAudit(12,3,200),13:withAudit(13,4,300),14:withAudit(14,5,500),15:withAudit(15,6,4)};
+  const questSources=gp.validateQuests({version:1,quests:{1:["Choice",40,1,0,"Zone"],
+    2:["Horde",40,2,0,"Zone"],3:["Later",41,0,0,"Zone"],4:["Warrior",40,0,1,"Zone"],5:["Any",1,0,0,"Zone"]},
+    items:{10:[-1,[1]],11:[-1,[1]],12:[-1,[2]],13:[-1,[3]],14:[-1,[4]],15:[-1,[5]]}});
+  const opts={catalog:questGear,character:{classId:5,level:40},statFocus:"4",budget:0,depth:null};
+  const set=faction=>gp.bestSelectedPlan({...opts,faction},{useAH:false,useCraft:false,questSources});
+  assert.deepEqual(set(1).parts.filter(p=>p.questId).map(p=>p.id),[10,15]);
+  assert.equal(set(0).score,4);
+  assert.equal(set(2).score,204);
+  assert.deepEqual(set(1).purchaseMap,{});
+  assert.equal(gp.bestSelectedPlan(opts,{useAH:false,useCraft:false,dungeonSources:{10:[["Dungeon"]]}}).score,0);
+});
+test("quest reward index is valid and joins to verified named gear",()=>{
+  const index=gp.validateQuests(require("./gear-quests.json"));
+  assert.ok(index.scannedQuests>4000);
+  assert.ok(Object.keys(index.items).length>1400);
+  assert.ok(Object.keys(index.items).length<=index.gearRewardItems);
+  assert.ok(index.quests[1053]);
+});
