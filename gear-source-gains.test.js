@@ -92,3 +92,32 @@ test("the equipped atlas supplies verified stats without adding purchase or dung
   assert.ok(res.parts.every(x=>x.mode==="Keep"));
   assert.throws(()=>gp.addEquippedAtlas({},shards.slice(1),shards[0].build),/unavailable/);
 });
+
+test("class stat choices do not require a specialization and exclude irrelevant stats",()=>{
+  for(const classId of Object.values(gp.classes)){
+    const choices=gp.classFocusOptions(classId);
+    assert.ok(choices.length);
+    assert.equal(choices.length,new Set(choices.map(([key])=>key)).size);
+    for(const [statFocus,name] of choices){
+      assert.ok(name);
+      assert.doesNotThrow(()=>gp.optimize({catalog:{},character:{classId,level:40},statFocus,budget:0}));
+    }
+  }
+  assert.deepEqual(gp.classFocusOptions(5)[0],["4","Spell Healing"]);
+  assert.ok(gp.classFocusOptions(5).some(([key])=>key==="5"));
+  assert.ok(!gp.classFocusOptions(1).some(([key])=>key==="4"||key==="5"));
+  assert.throws(()=>gp.optimize({catalog,character:{classId:1,level:40},statFocus:"4",budget:0}),/fits your character/);
+});
+test("all sources and dungeon drops rank the chosen stat without a spec",()=>{
+  const {goal,...input}=args;
+  const items={...catalog,2:[...catalog[2]],4:[...catalog[4]]};
+  items[2][9]={4:25,5:70}; items[4][9]={4:45,5:55};
+  const sourceOptions={useAH:true,useCraft:true,dungeonSources};
+  const heal=gp.sourcePlans({...input,catalog:items},sourceOptions);
+  const damage=gp.sourcePlans({...input,catalog:items,statFocus:"5"},sourceOptions);
+  assert.equal(heal.auction.score,48); assert.equal(damage.auction.score,70);
+  assert.equal(heal.crafting.score,48); assert.equal(damage.crafting.score,0);
+  assert.equal(heal.dungeon.score,77); assert.equal(damage.dungeon.score,55);
+  const drops=gp.dungeonPicks({...input,catalog:items,sources:dungeonSources,statFocus:"5"});
+  assert.equal(drops[1][0].gain,55);
+});
