@@ -363,7 +363,7 @@
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
-  <script src="./gear-planner.js?v=observed-mantle-1"></script>
+  <script src="./gear-planner.js?v=equipped-lookup-1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2756,6 +2756,41 @@
     });
 
     let gearData=null,gearDungeonData=null,gearLoading=null,gearCharacter=null,gearQuestData=null,gearSubmitting=false;
+    const gearCardRequests=new Map(),gearCardNames=new Map();
+    function fetchGearCard(id){
+      const prior=gearCardRequests.get(id);
+      if(prior&&prior.until>Date.now())return prior.promise;
+      const controller=new AbortController();
+      const deadline=setTimeout(()=>controller.abort(),4000);
+      const entry={until:Date.now()+60000};
+      entry.promise=fetch(GearPlanner.equippedCardOrigin+"/api/embed/tooltips/v1/item/"+id+"?locale=en",{
+        signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer",redirect:"error"
+      }).then(r=>r.ok?r.json():null).then(card=>{
+        if(card)entry.until=Date.now()+3600000;
+        return card;
+      }).catch(()=>null).finally(()=>clearTimeout(deadline));
+      if(gearCardRequests.size>=128)gearCardRequests.delete(gearCardRequests.keys().next().value);
+      gearCardRequests.set(id,entry);
+      return entry.promise;
+    }
+    async function completeGearNames(char){
+      if(!char||!gearData)return;
+      const missing=GearPlanner.missingEquipped(gearData,char.equips);
+      if(!missing.length)return;
+      let changed=false;
+      await Promise.all(missing.map(async ({id,slot})=>{
+        const key=slot+":"+id;
+        if(gearCardNames.has(key))return;
+        const card=await fetchGearCard(id);
+        const identity=GearPlanner.equippedCardIdentity(id,slot,card);
+        if(identity){
+          if(gearCardNames.size>=128)gearCardNames.delete(gearCardNames.keys().next().value);
+          gearCardNames.set(key,identity);
+          changed=true;
+        }
+      }));
+      if(changed&&gearCharacter===char)renderGearEquipped(char);
+    }
     const gearEl=id=>document.getElementById(id);
     for(const [key,id] of Object.entries(GearPlanner.classes)){
       gearEl("gearClass").add(new Option(key[0].toUpperCase()+key.slice(1),id));
@@ -2787,6 +2822,7 @@
       gearEl("gearLevel").readOnly=true;
       gearEl("gearResetProfile").hidden=false;
       renderGearEquipped(char);
+      void completeGearNames(char);
     }
     gearEl("gearResetProfile").addEventListener("click",()=>{
       gearCancelLookup();
@@ -2860,12 +2896,15 @@
           }
           const expanded=GearPlanner.withObservedEquipped(gearData,shards[0].build);
           if(expanded!==gearData){
+            extra+=Object.keys(expanded).filter(id=>expanded[id]!==gearData[id]).length;
             gearData=expanded;
-            extra++;
           }
           const stats=shards[0].counts;
           status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries.`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Some equipped items outside the main catalog may be unavailable.");
-          if(gearCharacter)renderGearEquipped(gearCharacter);
+          if(gearCharacter){
+            renderGearEquipped(gearCharacter);
+            void completeGearNames(gearCharacter);
+          }
           enableGear();
         }catch{gearData=null;status.textContent="Couldn’t load the equipment catalog. Switch tabs and try again.";}
         finally{gearLoading=null;}
@@ -2993,15 +3032,18 @@
       panel.hidden=!worn.length;
       list.replaceChildren();
       if(!worn.length)return;
-      gearEl("gearEquippedSubtitle").textContent=`${char.name||"Imported character"} · Level ${char.level} · ${worn.length} equipped`;
+      const unresolved=GearPlanner.missingEquipped(gearData,char.equips).length;
+      gearEl("gearEquippedSubtitle").textContent=`${char.name||"Imported character"} · Level ${char.level} · ${worn.length} equipped`+
+        (gearData&&unresolved?` · ${unresolved} without verified stats`:"");
       const tints=["#a8a39b","#eee7db","#96d593","#79baff","#c299f1","#f1ad65","#e6cc80"];
       const initials={head:"HD",neck:"NK",shoulder:"SH",back:"BK",chest:"CH",wrist:"WR",hands:"GL",waist:"BT",legs:"LG",feet:"FT",finger1:"R1",finger2:"R2",trinket1:"T1",trinket2:"T2",main_hand:"MH",off_hand:"OH",ranged:"RG"};
       for(const slot of worn){
         const id=char.equips[slot],row=levelingNode("li"),item=gearData?.[id];
         const art=levelingNode("span",initials[slot],"gear-equipped-icon");
         art.setAttribute("aria-hidden","true");
-        row.style.setProperty("--gear-rarity",tints[item?.[12]?.[1]]||"#c3ae8f");
-        const icon=item?.[8];
+        const reference=gearCardNames.get(slot+":"+id);
+        row.style.setProperty("--gear-rarity",tints[item?.[12]?.[1]??reference?.quality]||"#c3ae8f");
+        const icon=item?.[8]||reference?.icon;
         if(/^[a-z0-9_-]+$/.test(icon||"")){
           const img=levelingNode("img");
           img.alt="";img.loading="lazy";img.decoding="async";
@@ -3010,7 +3052,15 @@
           art.replaceChildren(img);
         }
         const caption=levelingNode("div",undefined,"gear-equipped-caption");
-        caption.append(levelingNode("span",gearSlotLabel(slot),"gear-equipped-slot"),gearItemName(id,gearDisplayName(id)));
+        const knownName=item?.[0]||reference?.name||auctionById.get(String(id))?.name;
+        caption.append(levelingNode("span",gearSlotLabel(slot),"gear-equipped-slot"),
+          gearItemName(id,knownName||(gearData?"Name unavailable":"Loading item…")));
+        if(reference){
+          const link=levelingNode("a","Warcraft Forever reference","leveling-note");
+          link.href=reference.href;
+          link.target="_blank";link.rel="noopener noreferrer";
+          caption.append(link);
+        }
         row.append(art,caption);list.append(row);
       }
     }
@@ -3028,7 +3078,7 @@
       if(data)gearRenderFullTip(tip,data,name);
       else{
         tip.append(levelingNode("strong",name));
-        tip.append(levelingNode("small","Forever stats not verified. Not scored in upgrade comparisons.","gear-tip-source"));
+        tip.append(levelingNode("small",`Item ${id} · Stats not verified. Not scored in upgrade comparisons.`,"gear-tip-source"));
       }
       function show(){
         window.clearTimeout(gearTipTimer);
@@ -3148,7 +3198,7 @@
         const equipped=Object.keys(char.equips||{}).length>0;
         const totals=levelingNode("div",undefined,"leveling-totals");
         const fmt=n=>n.toLocaleString();
-        totals.append(levelingStat(focusLabel,equipped?`${fmt(r.baseline)} → ${fmt(r.score)}`:fmt(r.score)));
+        totals.append(levelingStat(r.unknown?focusLabel+" (verified pieces)":focusLabel,equipped?`${fmt(r.baseline)} → ${fmt(r.score)}`:fmt(r.score)));
         const gain=GearPlanner.relativeGain(r.baseline,r.score);
         const signed=n=>(n>0?"+":"")+n.toLocaleString(undefined,{maximumFractionDigits:1});
         const percentNode=n=>levelingNode("span",`${signed(n)}%`,n>0?"gear-gain-positive":n<0?"gear-gain-negative":"");

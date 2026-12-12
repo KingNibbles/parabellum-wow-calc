@@ -353,15 +353,43 @@
     }
     return updated;
   }
-  // Server-sent items missing from the frozen client/sim catalog. These
-  // observations are only used for equipped comparisons, never acquisition.
-  // https://guide.wow4ever.se/en/items/9536 (Forever Scout server cache)
-  // https://foreverbase.org/en/db/item/9536/ (+4 applies to damage and healing)
+  const equippedCardOrigin="https://warcraftforever.com";
+  const cardTypes={1:1,2:2,3:3,5:5,6:8,7:9,8:10,9:6,10:7,11:11,12:12,13:13,14:13,15:14,16:4,17:13,20:5,21:13,22:13,23:13,25:14,26:14,28:14};
+  function equippedCardIdentity(id,slot,card){
+    const item=card?.item, name=card?.names?.items?.[id];
+    if(!Number.isSafeInteger(id)||id<=0||item?.id!==id||!order.includes(slot)||
+       cardTypes[item.slot]!==types[order.indexOf(slot)]||typeof name!=="string"||
+       !name.trim()||name.length>150||/[\u0000-\u001f\u007f]/.test(name))return null;
+    return {name:name.trim(),quality:[0,1,2,3,4,5,6].includes(item.quality)?item.quality:null,
+      icon:typeof item.icon==="string"&&/^[a-z0-9_-]{1,96}$/.test(item.icon)?item.icon:"",
+      href:equippedCardOrigin+"/items/"+id};
+  }
+  function missingEquipped(catalog,equips){
+    return order.flatMap(slot=>{
+      const id=equips?.[slot],row=catalog?.[id];
+      return Number.isSafeInteger(id)&&id>0&&id<1000000000&&!row?.[12]?.[0]?[{slot,id}]:[];
+    });
+  }
+  // Independently checked against the Forever Scout live item cache. A reference
+  // card is useful for display but is not evidence that all its stats are current.
+  // https://guide.wow4ever.se/en/items/9536, /9605 and /251962.
+  // Combined spell power counts for both damage and healing.
+  const observedBuild="1.60.1.71346";
+  const observedEquipped={
+    9536:["Fairywing Mantle",3,"inv_shoulder_02",32,{2:1,3:6,4:4,5:4,27:33},1956],
+    9605:["Repairman's Cape",4,"inv_misc_cape_06",32,{3:3,4:6,5:2,13:5,27:22},1956],
+    251962:["Violet Sash",8,"inv_belt_04",36,{3:9,4:6,5:6,27:27},984]
+  };
   function withObservedEquipped(catalog,build){
-    if(build!=="1.60.1.71346"||catalog[9536]?.[12]?.[0])return catalog;
-    const mantle=["Fairywing Mantle",3,1,0,-1,false,0,false,"",
-      {2:1,3:6,4:4,5:4,27:33},false,null,[3,2,32,0,0,"Binds when picked up",1956,0,build,true]];
-    return Object.assign(Object.create(null),catalog,{9536:mantle});
+    if(build!==observedBuild)return catalog;
+    let expanded=catalog;
+    for(const [id,[name,type,icon,level,stats,sell]] of Object.entries(observedEquipped)){
+      if(catalog[id]?.[12]?.[0])continue;
+      if(expanded===catalog)expanded=Object.assign(Object.create(null),catalog);
+      expanded[id]=[name,type,1,0,-1,false,0,false,icon,stats,false,null,
+        [3,2,level,0,0,"Binds when picked up",sell,0,build,true]];
+    }
+    return expanded;
   }
   const unverified=r=>r?.[12]?.[0]===0;
   function catalogTooltip(id,r){
@@ -408,7 +436,7 @@
     const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
     return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
