@@ -364,6 +364,77 @@
       icon:typeof item.icon==="string"&&/^[a-z0-9_-]{1,96}$/.test(item.icon)?item.icon:"",
       href:equippedCardOrigin+"/items/"+id};
   }
+  const rawCardStats={0:30,1:29,3:1,4:0,5:3,6:13,7:2,12:22,13:25,14:26,15:23,
+    31:17,32:18,36:19,37:21,38:14,39:15,40:16,41:4,42:5,43:31,44:20,46:39,48:12,50:28,
+    51:33,52:34,54:36,55:35,56:32};
+  const armoryStats={MANA:30,HEALTH:29,AGILITY:1,STRENGTH:0,INTELLECT:3,SPIRIT:13,STAMINA:2,
+    DEFENSE_SKILL_RATING:22,DODGE_RATING:25,PARRY_RATING:26,BLOCK_RATING:23,
+    HIT_RATING:17,CRIT_RATING:18,HASTE_RATING:19,EXPERTISE_RATING:21,
+    ATTACK_POWER:14,RANGED_ATTACK_POWER:15,FERAL_ATTACK_POWER:16,SPELL_HEALING_DONE:4,
+    SPELL_DAMAGE_DONE:5,MANA_REGENERATION:31,ARMOR_PENETRATION_RATING:20,HEALTH_REGEN:39,
+    SPELL_PENETRATION:12,EXTRA_ARMOR:28,BONUS_ARMOR:28,ARMOR:27,
+    ARCANE_RESISTANCE:32,FIRE_RESISTANCE:33,FROST_RESISTANCE:34,NATURE_RESISTANCE:35,SHADOW_RESISTANCE:36};
+  const numberStat=n=>Number.isInteger(n)&&n>=0&&n<=100000;
+  function statRecord(entries,origin){
+    if(!Array.isArray(entries)||entries.length>40)return null;
+    const stats=Object.create(null), map=origin==="armory"?armoryStats:rawCardStats;
+    for(const entry of entries){
+      if(!Array.isArray(entry))return null;
+      const [key,n,negated]=entry;
+      if(!numberStat(n)||negated)return null;
+      const indices=key===(origin==="armory"?"SPELL_POWER":45)?[4,5]:[Object.hasOwn(map,key)?map[key]:null];
+      for(const idx of indices){
+        if(idx===null||Object.hasOwn(stats,idx))return null;
+        if(n)stats[idx]=n;
+      }
+    }
+    return stats;
+  }
+  function equippedWeapon(item,detail){
+    if(item.class!==2)return null;
+    const {slot,subclass,speed,damage}=item;
+    if(!Array.isArray(damage)||damage.length!==2||!damage.every(numberStat)||damage[0]>damage[1]||!damage[1]||
+       !Number.isInteger(speed)||speed<400||speed>6000||detail.speed!==speed||
+       detail.min!==damage[0]||detail.max!==damage[1])return null;
+    const weaponType={0:1,1:1,4:4,5:4,6:6,7:9,8:9,10:8,13:3,15:2}[subclass];
+    const rangedType={2:1,3:3,16:4,18:2,19:5}[subclass];
+    const hand={13:2,17:4,21:1,22:3}[slot];
+    const ranged=[15,25,26].includes(slot);
+    if(ranged?!rangedType:!weaponType||!hand)return null;
+    const sec=speed/1000;
+    return [weaponType||0,hand||0,rangedType||0,(damage[0]+damage[1])/(2*sec),sec];
+  }
+  function verifyEquippedCard(id,slot,card,detail){
+    const identity=equippedCardIdentity(id,slot,card);
+    if(!identity||detail?.id!==id||typeof detail.name!=="string"||
+       identity.name.toLowerCase()!==detail.name.trim().toLowerCase())return {status:"limited"};
+    const item=card.item;
+    // Do not mistake missing proc/conditional/variant data for zero base stats.
+    if(detail.modified||item.itemSet||item.set||item.sockets?.length||item.randomProperty||
+       !card.text?.itemEffects||card.text.itemEffects[id]?.length)return {status:"limited"};
+    const ref=statRecord(item.stats??[],"card"),armory=statRecord(detail.stats,"armory");
+    if(!ref||!armory||item.armor!=null&&!numberStat(item.armor)||
+       detail.armor!=null&&!numberStat(detail.armor))return {status:"limited"};
+    for(const [data,value] of [[ref,item.armor],[armory,detail.armor]]){
+      if(value&&Object.hasOwn(data,27)&&data[27]!==value)return {status:"conflict"};
+      if(value)data[27]=value;
+    }
+    const keys=new Set([...Object.keys(ref),...Object.keys(armory)]);
+    if([...keys].some(k=>ref[k]&&armory[k]&&ref[k]!==armory[k]))return {status:"conflict"};
+    if([...keys].some(k=>!ref[k]||!armory[k]))return {status:"limited"};
+    const type=cardTypes[item.slot];
+    const handItem=type>12;
+    const weapon=handItem?equippedWeapon(item,detail):null;
+    // Shields, caster off-hands and relics remain locked unless the supported
+    // weapon metadata is present; armor/accessories still use the same check.
+    if(handItem&&!weapon||!keys.size&&!weapon||![2,4].includes(item.class))return {status:"limited"};
+    const clothing=item.class===4&&[1,2,3,4].includes(item.subclass)?item.subclass:0;
+    const [min,max]=weapon?item.damage:[0,0];
+    const binding={1:"Binds when picked up",2:"Binds when equipped",3:"Binds when used"}[item.bonding]||"";
+    return {status:"verified",row:[identity.name,type,clothing,numberStat(item.reqLevel)?item.reqLevel:0,
+      -1,Boolean(item.uniqueEquipped),0,false,identity.icon,ref,false,weapon,
+      [4,identity.quality,numberStat(item.level)?item.level:0,min,max,binding,0,8,"",true]]};
+  }
   function missingEquipped(catalog,equips){
     return order.flatMap(slot=>{
       const id=equips?.[slot],row=catalog?.[id];
@@ -414,7 +485,7 @@
     if(r[3]>0)lines.push({left:"Requires Level "+r[3]});
     if(level>0)lines.push({left:"Item Level "+level});
     if(r[6]||r[10])lines.push({left:"Set bonuses or special effects are not scored.",tone:"muted"});
-    return {type:"item",id,name:r[0],quality,sellPrice,source:`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
+    return {type:"item",id,name:r[0],quality,sellPrice,source:tag===4?"Blizzard Armory + Warcraft Forever agree":`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
   }
   function sourcePlans(args,{useAH,useCraft,dungeonSources,questSources}){
     const {depth,dungeonSources:_dungeons,questSources:_quests,...common}=args;
@@ -436,7 +507,7 @@
     const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
     return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,verifyEquippedCard,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
