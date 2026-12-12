@@ -184,6 +184,7 @@ test("observed Fairywing Mantle adds four healing and damage without becoming a 
     assert.equal(gp.optimize({...base,character:{classId:5,level:40},dungeonSources:{9536:[["Gnomeregan","Test"]]}}).score,0);
   }
   const existing={9536:items[9536]};
-  assert.equal(gp.withObservedEquipped(existing,"1.60.1.71346"),existing);
+  assert.equal(gp.withObservedEquipped(existing,"1.60.1.71346")[9536],existing[9536]);
+  assert.equal(gp.withObservedEquipped(items,"1.60.1.71346"),items);
   assert.equal(gp.withObservedEquipped({},"unmatched-build")[9536],undefined);
 });

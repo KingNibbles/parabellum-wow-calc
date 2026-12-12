@@ -353,15 +353,114 @@
     }
     return updated;
   }
-  // Server-sent items missing from the frozen client/sim catalog. These
-  // observations are only used for equipped comparisons, never acquisition.
-  // https://guide.wow4ever.se/en/items/9536 (Forever Scout server cache)
-  // https://foreverbase.org/en/db/item/9536/ (+4 applies to damage and healing)
+  const equippedCardOrigin="https://warcraftforever.com";
+  const cardTypes={1:1,2:2,3:3,5:5,6:8,7:9,8:10,9:6,10:7,11:11,12:12,13:13,14:13,15:14,16:4,17:13,20:5,21:13,22:13,23:13,25:14,26:14,28:14};
+  function equippedCardIdentity(id,slot,card){
+    const item=card?.item, name=card?.names?.items?.[id];
+    if(!Number.isSafeInteger(id)||id<=0||item?.id!==id||!order.includes(slot)||
+       cardTypes[item.slot]!==types[order.indexOf(slot)]||typeof name!=="string"||
+       !name.trim()||name.length>150||/[\u0000-\u001f\u007f]/.test(name))return null;
+    return {name:name.trim(),quality:[0,1,2,3,4,5,6].includes(item.quality)?item.quality:null,
+      icon:typeof item.icon==="string"&&/^[a-z0-9_-]{1,96}$/.test(item.icon)?item.icon:"",
+      href:equippedCardOrigin+"/items/"+id};
+  }
+  const rawCardStats={0:30,1:29,3:1,4:0,5:3,6:13,7:2,12:22,13:25,14:26,15:23,
+    31:17,32:18,36:19,37:21,38:14,39:15,40:16,41:4,42:5,43:31,44:20,46:39,48:12,50:28,
+    51:33,52:34,54:36,55:35,56:32};
+  const armoryStats={MANA:30,HEALTH:29,AGILITY:1,STRENGTH:0,INTELLECT:3,SPIRIT:13,STAMINA:2,
+    DEFENSE_SKILL_RATING:22,DODGE_RATING:25,PARRY_RATING:26,BLOCK_RATING:23,
+    HIT_RATING:17,CRIT_RATING:18,HASTE_RATING:19,EXPERTISE_RATING:21,
+    ATTACK_POWER:14,RANGED_ATTACK_POWER:15,FERAL_ATTACK_POWER:16,SPELL_HEALING_DONE:4,
+    SPELL_DAMAGE_DONE:5,MANA_REGENERATION:31,ARMOR_PENETRATION_RATING:20,HEALTH_REGEN:39,
+    SPELL_PENETRATION:12,EXTRA_ARMOR:28,BONUS_ARMOR:28,ARMOR:27,
+    ARCANE_RESISTANCE:32,FIRE_RESISTANCE:33,FROST_RESISTANCE:34,NATURE_RESISTANCE:35,SHADOW_RESISTANCE:36};
+  const numberStat=n=>Number.isInteger(n)&&n>=0&&n<=100000;
+  function statRecord(entries,origin){
+    if(!Array.isArray(entries)||entries.length>40)return null;
+    const stats=Object.create(null), map=origin==="armory"?armoryStats:rawCardStats;
+    for(const entry of entries){
+      if(!Array.isArray(entry))return null;
+      const [key,n,negated]=entry;
+      if(!numberStat(n)||negated)return null;
+      const indices=key===(origin==="armory"?"SPELL_POWER":45)?[4,5]:[Object.hasOwn(map,key)?map[key]:null];
+      for(const idx of indices){
+        if(idx===null||Object.hasOwn(stats,idx))return null;
+        if(n)stats[idx]=n;
+      }
+    }
+    return stats;
+  }
+  function equippedWeapon(item,detail){
+    if(item.class!==2)return null;
+    const {slot,subclass,speed,damage}=item;
+    if(!Array.isArray(damage)||damage.length!==2||!damage.every(numberStat)||damage[0]>damage[1]||!damage[1]||
+       !Number.isInteger(speed)||speed<400||speed>6000||detail.speed!==speed||
+       detail.min!==damage[0]||detail.max!==damage[1])return null;
+    const weaponType={0:1,1:1,4:4,5:4,6:6,7:9,8:9,10:8,13:3,15:2}[subclass];
+    const rangedType={2:1,3:3,16:4,18:2,19:5}[subclass];
+    const hand={13:2,17:4,21:1,22:3}[slot];
+    const ranged=[15,25,26].includes(slot);
+    if(ranged?!rangedType:!weaponType||!hand)return null;
+    const sec=speed/1000;
+    return [weaponType||0,hand||0,rangedType||0,(damage[0]+damage[1])/(2*sec),sec];
+  }
+  function verifyEquippedCard(id,slot,card,detail){
+    const identity=equippedCardIdentity(id,slot,card);
+    if(!identity||detail?.id!==id||typeof detail.name!=="string"||
+       identity.name.toLowerCase()!==detail.name.trim().toLowerCase())return {status:"limited"};
+    const item=card.item;
+    // Do not mistake missing proc/conditional/variant data for zero base stats.
+    if(detail.modified||item.itemSet||item.set||item.sockets?.length||item.randomProperty||
+       !card.text?.itemEffects||card.text.itemEffects[id]?.length)return {status:"limited"};
+    const ref=statRecord(item.stats??[],"card"),armory=statRecord(detail.stats,"armory");
+    if(!ref||!armory||item.armor!=null&&!numberStat(item.armor)||
+       detail.armor!=null&&!numberStat(detail.armor))return {status:"limited"};
+    for(const [data,value] of [[ref,item.armor],[armory,detail.armor]]){
+      if(value&&Object.hasOwn(data,27)&&data[27]!==value)return {status:"conflict"};
+      if(value)data[27]=value;
+    }
+    const keys=new Set([...Object.keys(ref),...Object.keys(armory)]);
+    if([...keys].some(k=>ref[k]&&armory[k]&&ref[k]!==armory[k]))return {status:"conflict"};
+    if([...keys].some(k=>!ref[k]||!armory[k]))return {status:"limited"};
+    const type=cardTypes[item.slot];
+    const handItem=type>12;
+    const weapon=handItem?equippedWeapon(item,detail):null;
+    // Shields, caster off-hands and relics remain locked unless the supported
+    // weapon metadata is present; armor/accessories still use the same check.
+    if(handItem&&!weapon||!keys.size&&!weapon||![2,4].includes(item.class))return {status:"limited"};
+    const clothing=item.class===4&&[1,2,3,4].includes(item.subclass)?item.subclass:0;
+    const [min,max]=weapon?item.damage:[0,0];
+    const binding={1:"Binds when picked up",2:"Binds when equipped",3:"Binds when used"}[item.bonding]||"";
+    return {status:"verified",row:[identity.name,type,clothing,numberStat(item.reqLevel)?item.reqLevel:0,
+      -1,Boolean(item.uniqueEquipped),0,false,identity.icon,ref,false,weapon,
+      [4,identity.quality,numberStat(item.level)?item.level:0,min,max,binding,0,8,"",true]]};
+  }
+  function missingEquipped(catalog,equips){
+    return order.flatMap(slot=>{
+      const id=equips?.[slot],row=catalog?.[id];
+      return Number.isSafeInteger(id)&&id>0&&id<1000000000&&!row?.[12]?.[0]?[{slot,id}]:[];
+    });
+  }
+  // Independently checked against the Forever Scout live item cache. A reference
+  // card is useful for display but is not evidence that all its stats are current.
+  // https://guide.wow4ever.se/en/items/9536, /9605 and /251962.
+  // Combined spell power counts for both damage and healing.
+  const observedBuild="1.60.1.71346";
+  const observedEquipped={
+    9536:["Fairywing Mantle",3,"inv_shoulder_02",32,{2:1,3:6,4:4,5:4,27:33},1956],
+    9605:["Repairman's Cape",4,"inv_misc_cape_06",32,{3:3,4:6,5:2,13:5,27:22},1956],
+    251962:["Violet Sash",8,"inv_belt_04",36,{3:9,4:6,5:6,27:27},984]
+  };
   function withObservedEquipped(catalog,build){
-    if(build!=="1.60.1.71346"||catalog[9536]?.[12]?.[0])return catalog;
-    const mantle=["Fairywing Mantle",3,1,0,-1,false,0,false,"",
-      {2:1,3:6,4:4,5:4,27:33},false,null,[3,2,32,0,0,"Binds when picked up",1956,0,build,true]];
-    return Object.assign(Object.create(null),catalog,{9536:mantle});
+    if(build!==observedBuild)return catalog;
+    let expanded=catalog;
+    for(const [id,[name,type,icon,level,stats,sell]] of Object.entries(observedEquipped)){
+      if(catalog[id]?.[12]?.[0])continue;
+      if(expanded===catalog)expanded=Object.assign(Object.create(null),catalog);
+      expanded[id]=[name,type,1,0,-1,false,0,false,icon,stats,false,null,
+        [3,2,level,0,0,"Binds when picked up",sell,0,build,true]];
+    }
+    return expanded;
   }
   const unverified=r=>r?.[12]?.[0]===0;
   function catalogTooltip(id,r){
@@ -386,7 +485,7 @@
     if(r[3]>0)lines.push({left:"Requires Level "+r[3]});
     if(level>0)lines.push({left:"Item Level "+level});
     if(r[6]||r[10])lines.push({left:"Set bonuses or special effects are not scored.",tone:"muted"});
-    return {type:"item",id,name:r[0],quality,sellPrice,source:`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
+    return {type:"item",id,name:r[0],quality,sellPrice,source:tag===4?"Blizzard Armory + Warcraft Forever agree":`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
   }
   function sourcePlans(args,{useAH,useCraft,dungeonSources,questSources}){
     const {depth,dungeonSources:_dungeons,questSources:_quests,...common}=args;
@@ -408,7 +507,7 @@
     const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
     return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,verifyEquippedCard,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
