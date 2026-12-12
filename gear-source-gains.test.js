@@ -121,3 +121,21 @@ test("all sources and dungeon drops rank the chosen stat without a spec",()=>{
   const drops=gp.dungeonPicks({...input,catalog:items,sources:dungeonSources,statFocus:"5"});
   assert.equal(drops[1][0].gain,55);
 });
+
+test("dungeons-only compares eligible drops and returns one winning set",()=>{
+  const r=gp.bestSelectedPlan({...args,depth:null},{useAH:false,useCraft:false,dungeonSources});
+  assert.equal(r.score,77);
+  assert.deepEqual(r.parts.filter(p=>p.mode==="Dungeon drop").map(p=>p.id),[4,8]);
+  assert.deepEqual(r.purchaseMap,{});
+});
+test("the winning set can mix sources without double counting budget or equipped items",()=>{
+  const mixed={...catalog,10:row("Market shoulders",3,7),11:row("Crafted back",4,8)};
+  const opts={useAH:true,useCraft:true,dungeonSources};
+  const r=gp.bestSelectedPlan({...args,catalog:mixed,depth:{10:[[500,1]],9:[[100,8]]},
+    crafts:[{item_id:11,breakdown:[{item_id:9,qty:4}]}]},opts);
+  assert.equal(r.score,92);assert.equal(r.baseline,27);assert.equal(r.cost,900);
+  assert.deepEqual(r.purchaseMap,{9:4,10:1});
+  assert.deepEqual(r.parts.filter(p=>p.mode==="Dungeon drop").map(p=>p.id),[4,8]);
+  assert.ok(r.parts.some(p=>p.id===10&&p.mode==="Buy"));
+  assert.ok(r.parts.some(p=>p.id===11&&p.mode==="Craft / commission"));
+});

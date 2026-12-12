@@ -353,7 +353,16 @@
     });
     return plans;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,catalogTooltip};
+  function bestSelectedPlan(args,{useAH,useCraft,dungeonSources}){
+    const sources=sourcePlans(args,{useAH,useCraft,dungeonSources});
+    const plans=Object.values(sources);
+    if(plans.length>1)plans.push(optimize({...args,
+      useAH:Boolean(sources.auction),useCraft:Boolean(sources.crafting),dungeonSources}));
+    const drops=plan=>plan.parts.filter(p=>p.mode==="Dungeon drop").length;
+    const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
+    return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
+  }
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
