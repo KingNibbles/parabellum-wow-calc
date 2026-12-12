@@ -38,9 +38,18 @@
     .masthead h1 { margin:8px 0 10px; font:normal clamp(36px,6.3vw,82px)/.98 var(--serif); letter-spacing:-.055em; color:#fff1d3; }
     .masthead p { margin:0; color:#d6c1a6; font-size:clamp(13px,1.6vw,16px); }
     .mast-art { position:absolute; right:3%; top:50%; width:min(39%,380px); transform:translateY(-50%); z-index:-1; color:#d8ad62; opacity:.67; }
-    .tab-bar { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:22px; padding:5px; background:var(--inset); border:1px solid var(--edge); }
+    .tool-nav { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:8px; margin-bottom:18px; }
+    .tool-nav-group { background:var(--inset); border:1px solid var(--edge); padding:8px; min-width:0; }
+    .tool-nav-label { margin:0 8px 4px; }
+    .tool-nav-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+    .tool-nav-market .tool-nav-links { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .tool-nav-links a { text-decoration:none; text-align:center; line-height:1.25; min-width:0; }
+    .masthead.tool-masthead { min-height:140px; padding:clamp(18px,3vw,36px); }
+    .tool-masthead h1 { font-size:clamp(32px,5vw,62px); }
+    .tool-masthead .mast-art { width:min(30%,250px); }
+    @media(max-width:950px){ .tool-nav{grid-template-columns:1fr} }
+    @media(max-width:550px){ .tool-nav-market .tool-nav-links{grid-template-columns:repeat(2,minmax(0,1fr))} }
     .tab-btn { display:flex; align-items:center; justify-content:center; gap:9px; background:transparent; border:1px solid transparent; color:var(--muted); min-height:46px; padding:8px; }
-    .tab-number { color:#ac8c62; font:italic 14px var(--serif); }
     .tab-btn:hover:not(:disabled),.tab-btn.active { background:#332719; color:var(--bright); border-color:#735634; }
     [id$="Section"] { --accent:var(--brass); min-width:0; }
     #materialsSection { --accent:#9cceb3; }
@@ -96,7 +105,6 @@
     .lookup-name > .item-meta { color:var(--accent); }
     .lookup-heading .chapter { color:var(--accent); }
     @media(max-width:720px) {
-      .tab-bar { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .toolbar.lookup-top { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .lookup-top input[type="search"] { grid-column:1/-1; }
       .lookup-top label { display:grid; gap:3px; }
@@ -191,8 +199,8 @@
     .tier-details summary { color:var(--brass); }
     .tier-levels { display:grid; gap:4px; max-height:12rem; overflow:auto; padding:6px 0 0 12px; }
     .reagent-total { white-space:nowrap; }
-    button.reagent-history { color:var(--brass); border:0; background:none; padding:0; font:inherit; text-align:left; text-decoration:underline; text-underline-offset:3px; }
-    button.reagent-history:hover { color:var(--bright); }
+    a.reagent-history { color:var(--brass); border:0; background:none; padding:0; font:inherit; text-align:left; text-decoration:underline; text-underline-offset:3px; }
+    a.reagent-history:hover { color:var(--bright); }
     #returnToCraft { margin:0 0 10px; }
     .custom-tip { position:fixed; display:none; pointer-events:none; z-index:3; background:var(--panel); color:var(--ink); border:1px solid #8d7049; padding:10px 14px; font-size:12px; box-shadow:0 8px 22px #0009; min-width:225px; }
     .tip-title { display:block; color:var(--bright); margin-bottom:5px; }
@@ -248,8 +256,7 @@
       .detail-row td { display:block; border:0; }
       .queue-list li { flex-wrap:wrap; }
     }
-    @media (max-width:365px) { .tab-number { display:none; } .budget-controls button { flex-grow:1; } }
-    @media (min-width: 850px) { .tab-bar { grid-template-columns:repeat(5,minmax(0,1fr)); } }
+    @media (max-width:365px) { .budget-controls button { flex-grow:1; } }
     .leveling-section { display:grid; gap:14px; }
     .leveling-panel { background:var(--panel); border:1px solid var(--edge); padding:clamp(16px,3vw,26px); margin-bottom:14px; }
     .leveling-section > .leveling-panel { border-top:2px solid var(--brass); background:linear-gradient(145deg,#282017,var(--panel) 60%); }
@@ -451,15 +458,25 @@
       </svg>
     </div>
 
-    <nav class="tab-bar" aria-label="Calculator views">
-      <button id="tabCraftsBtn" class="tab-btn active" aria-controls="craftsSection" aria-pressed="true" onclick="switchTab('crafts')"><span class="tab-number" aria-hidden="true">I</span> Crafting</button>
-      <button id="tabMatsBtn" class="tab-btn" aria-controls="materialsSection" aria-pressed="false" onclick="switchTab('materials')"><span class="tab-number" aria-hidden="true">II</span> Market Flips</button>
-      <button id="tabBoeBtn" class="tab-btn" aria-controls="boeSection" aria-pressed="false" onclick="switchTab('boe')"><span class="tab-number" aria-hidden="true">III</span> Disenchanting</button>
-      <button id="tabLookupBtn" class="tab-btn" aria-controls="lookupSection" aria-pressed="false" onclick="switchTab('lookup')"><span class="tab-number" aria-hidden="true">IV</span> Item Lookup</button>
-      <button id="tabLevelingBtn" class="tab-btn" aria-controls="levelingSection" aria-pressed="false" onclick="switchTab('leveling')"><span class="tab-number" aria-hidden="true">V</span> Leveling</button>
-      <button id="tabGearBtn" class="tab-btn" aria-controls="gearSection" aria-pressed="false" onclick="switchTab('gear')"><span class="tab-number" aria-hidden="true">VI</span> Gear Planner</button>
+    <nav id="toolNav" class="tool-nav" aria-label="Parabellum tools">
+      <div class="tool-nav-group tool-nav-market" role="group" aria-labelledby="tool-nav-market">
+        <p id="tool-nav-market" class="panel-label tool-nav-label">Market Tools</p>
+        <div class="tool-nav-links">
+          <a href="./crafting.html" id="tabCraftsBtn" data-tool="crafts" class="tab-btn active" aria-controls="craftsSection" aria-current="page">Crafting</a>
+          <a href="./market-flips.html" id="tabMatsBtn" data-tool="materials" class="tab-btn" aria-controls="materialsSection">Market Flips</a>
+          <a href="./disenchanting.html" id="tabBoeBtn" data-tool="boe" class="tab-btn" aria-controls="boeSection">Disenchanting</a>
+          <a href="./item-lookup.html" id="tabLookupBtn" data-tool="lookup" class="tab-btn" aria-controls="lookupSection">Item Lookup</a>
+        </div>
+      </div>
+      <div class="tool-nav-group tool-nav-planners" role="group" aria-labelledby="tool-nav-planners">
+        <p id="tool-nav-planners" class="panel-label tool-nav-label">Planners</p>
+        <div class="tool-nav-links">
+          <a href="./leveling.html" id="tabLevelingBtn" data-tool="leveling" class="tab-btn" aria-controls="levelingSection">Leveling</a>
+          <a href="./gear-planner.html" id="tabGearBtn" data-tool="gear" class="tab-btn" aria-controls="gearSection">Gear Planner</a>
+        </div>
+      </div>
     </nav>
-    <details class="demand-guide">
+    <details id="demandGuide" class="demand-guide">
       <summary>How estimated demand works</summary>
       <p>Demand uses the last 7 days of listings for the relevant auction house. We look for repeated drops in available stock while the lowest price holds or rises. Cancellations and expirations can look like sales, and fresh listings can hide sales. A weak signal does not mean an item never sells. “Not enough data” means we can’t make a comparison yet. This doesn’t predict whether an item will sell at today’s price. “Price spike” means the latest lowest listing is over 50% above the typical lowest ask. Profit estimates still assume your items sell.</p>
     </details>
@@ -1099,7 +1116,7 @@
       const itemId = String(r.itemId);
       const name = escapePriceLabel(r.name);
       const material = r.tiers.length && /^\d+$/.test(itemId)
-        ? `<button type="button" class="reagent-history" data-history-item="${itemId}" title="View auction price history">${name} <span aria-hidden="true">↗</span></button>`
+        ? `<a href="./item-lookup.html?item=${itemId}" class="reagent-history" data-history-item="${itemId}" title="View auction price history">${name} <span aria-hidden="true">↗</span></a>`
         : name;
       return `<li><div><strong>${r.quantity.toLocaleString()} × ${material}</strong>${demandBadge(r.itemId)}
         <details class="tier-details"><summary>Auction price tiers${r.tiers.length ? ` (${r.tiers.length})` : ""}</summary>
@@ -1392,7 +1409,8 @@
       renderQueue();
       renderMaterials();
       renderBoe();
-      renderLookup();
+      const linkedItem=readToolRoute().item;
+      renderLookup(true,linkedItem||null);
       enableGear();
       enableLeveling();
     }
@@ -1518,8 +1536,11 @@
         }
         toggle.addEventListener("click", togglePrices);
         detailRow.addEventListener("click", event => {
-          const source = event.target.closest("button[data-history-item]");
-          if (source) openReagentHistory(source);
+          const source = event.target.closest("a[data-history-item]");
+          if (source && canNavigateInPlace(event)) {
+            event.preventDefault();
+            openReagentHistory(source);
+          }
         });
         tbody.appendChild(detailRow);
       });
@@ -1766,9 +1787,7 @@
 
     function openAuctionChart(id) {
       const search = document.getElementById("lookupSearch");
-      search.value = id;
-      switchTab("lookup");
-      renderLookup(true, id);
+      switchTab("lookup",{item:id});
       const summary = document.getElementById("lookupResults").querySelector("details[open] > summary");
       (summary || search).focus();
     }
@@ -1929,9 +1948,7 @@
       const search = document.getElementById("lookupSearch");
       reagentHistorySource = source;
       document.getElementById("returnToCraft").hidden = false;
-      search.value = id;
-      switchTab("lookup");
-      renderLookup(true, id);
+      switchTab("lookup",{item:id,fromRecipe:true});
       const summary = document.getElementById("lookupResults").querySelector("details[open] > summary");
       (summary || search).focus({preventScroll: true});
       document.getElementById("lookupSection").scrollIntoView({block: "start"});
@@ -1941,8 +1958,13 @@
       const source = reagentHistorySource;
       reagentHistorySource = null;
       document.getElementById("returnToCraft").hidden = true;
-      switchTab("crafts");
-      (source?.isConnected ? source : document.getElementById("tabCraftsBtn")).focus();
+      if(history.state?.fromRecipe){
+        recipeRefocus=source;
+        history.back();
+      }else{
+        switchTab("crafts");
+        (source?.isConnected ? source : document.getElementById("tabCraftsBtn")).focus();
+      }
     }
 
     function renderLookup(resetPage = true, openItemId = null) {
@@ -2015,29 +2037,119 @@
       }
     }
 
-    function switchTab(tab) {
+    const toolPages = {
+      "crafts": {
+        "file": "crafting.html",
+        "title": "Crafting",
+        "description": "Find profitable recipes and price out the materials for your next batch.",
+        "section": "craftsSection",
+        "id": "tabCraftsBtn"
+      },
+      "materials": {
+        "file": "market-flips.html",
+        "title": "Market Flips",
+        "description": "Compare markets, spot vendor flips, and check demand before you buy.",
+        "section": "materialsSection",
+        "id": "tabMatsBtn"
+      },
+      "boe": {
+        "file": "disenchanting.html",
+        "title": "Disenchanting",
+        "description": "Compare the cost of gear with the estimated value of its enchanting materials.",
+        "section": "boeSection",
+        "id": "tabBoeBtn"
+      },
+      "lookup": {
+        "file": "item-lookup.html",
+        "title": "Item Lookup",
+        "description": "Look up auction prices, available stock, and seven-day price history.",
+        "section": "lookupSection",
+        "id": "tabLookupBtn"
+      },
+      "leveling": {
+        "file": "leveling.html",
+        "title": "Leveling",
+        "description": "Plan your profession leveling route, materials, and gold budget.",
+        "section": "levelingSection",
+        "id": "tabLevelingBtn"
+      },
+      "gear": {
+        "file": "gear-planner.html",
+        "title": "Gear Planner",
+        "description": "Compare gear upgrades for the stat you care about, within your budget.",
+        "section": "gearSection",
+        "id": "tabGearBtn"
+      }
+    };
+    const landingCopy={title:"Auction House",description:"Find your next craft, spot a market flip, or see whether that green is worth disenchanting."};
+    let routedLookupItem="",recipeRefocus=null;
+    function cleanItemId(id){
+      return /^[1-9][0-9]{0,8}$/.test(String(id??""))?String(id):"";
+    }
+    function readToolRoute(){
+      const here=new URL(location.href);
+      const name=here.pathname.split("/").pop();
+      const tab=Object.keys(toolPages).find(key=>toolPages[key].file===name)||"crafts";
+      return {tab,item:tab==="lookup"?cleanItemId(here.searchParams.get("item")):"",landing:name===""||name==="index.html"};
+    }
+    function canNavigateInPlace(event){
+      return !event.defaultPrevented&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey;
+    }
+    function applyToolRoute(route){
+      const {tab,item,landing}=route;
       if(tab!=="gear")gearTipHide();
-      document.getElementById("gearSection").style.display = tab === "gear" ? "block" : "none";
-      document.getElementById("tabGearBtn").classList.toggle("active", tab === "gear");
-      document.getElementById("tabGearBtn").setAttribute("aria-pressed", String(tab === "gear"));
-      if (tab === "gear") initGear();
-      document.getElementById("levelingSection").style.display = tab === "leveling" ? "block" : "none";
-      document.getElementById("tabLevelingBtn").classList.toggle("active", tab === "leveling");
-      document.getElementById("tabLevelingBtn").setAttribute("aria-pressed", String(tab === "leveling"));
-      if (tab === "leveling") initLeveling();
-      document.getElementById("lookupSection").style.display = tab === "lookup" ? "block" : "none";
-      document.getElementById("tabLookupBtn").classList.toggle("active", tab === "lookup");
-      document.getElementById("tabLookupBtn").setAttribute("aria-pressed", String(tab === "lookup"));
-      document.getElementById("craftsSection").style.display = tab === "crafts" ? "block" : "none";
-      document.getElementById("materialsSection").style.display = tab === "materials" ? "block" : "none";
-      if (tab === "materials") renderCrossMarket(false);
-      document.getElementById("boeSection").style.display = tab === "boe" ? "block" : "none";
-      document.getElementById("tabCraftsBtn").classList.toggle("active", tab === "crafts");
-      document.getElementById("tabCraftsBtn").setAttribute("aria-pressed", String(tab === "crafts"));
-      document.getElementById("tabMatsBtn").classList.toggle("active", tab === "materials");
-      document.getElementById("tabMatsBtn").setAttribute("aria-pressed", String(tab === "materials"));
-      document.getElementById("tabBoeBtn").classList.toggle("active", tab === "boe");
-      document.getElementById("tabBoeBtn").setAttribute("aria-pressed", String(tab === "boe"));
+      for(const [key,page] of Object.entries(toolPages)){
+        const selected=key===tab, link=document.getElementById(page.id);
+        document.getElementById(page.section).style.display=selected?"block":"none";
+        link.classList.toggle("active",selected);
+        if(selected)link.setAttribute("aria-current","page");
+        else link.removeAttribute("aria-current");
+      }
+      const copy=landing?landingCopy:toolPages[tab];
+      const mast=document.querySelector(".masthead");
+      mast.classList.toggle("tool-masthead",!landing);
+      mast.querySelector("h1").textContent=copy.title;
+      mast.querySelector("p").textContent=copy.description;
+      mast.querySelector(".eyebrow").textContent=landing?"Parabellum Trading Co. · Market ledger":
+        `Parabellum Trading Co. · ${["leveling","gear"].includes(tab)?"Planners":"Market Tools"}`;
+      document.title=landing?"Parabellum AH":`${copy.title} | Parabellum`;
+      document.getElementById("demandGuide").hidden=["leveling","gear"].includes(tab);
+      document.getElementById("returnToCraft").hidden=!(tab==="lookup"&&history.state?.fromRecipe&&reagentHistorySource?.isConnected);
+      if(tab==="lookup"){
+        const search=document.getElementById("lookupSearch");
+        if(item)search.value=item;
+        else if(routedLookupItem&&search.value===routedLookupItem)search.value="";
+        routedLookupItem=item;
+        if(marketDepth)renderLookup(true,item||null);
+      }
+      if(tab==="gear")initGear();
+      if(tab==="leveling")initLeveling();
+      if(tab==="materials")renderCrossMarket(false);
+    }
+    function switchTab(tab,{item=null,fromRecipe=false}={}){
+      if(!Object.hasOwn(toolPages,tab))return;
+      const url=new URL(toolPages[tab].file,location.href);
+      const selected=tab==="lookup"?cleanItemId(item):"";
+      if(selected)url.searchParams.set("item",selected);
+      if(url.href!==location.href||fromRecipe)history.pushState({fromRecipe}, "", url);
+      applyToolRoute({tab,item:selected,landing:false});
+    }
+    function wireToolNav(){
+      document.getElementById("toolNav").addEventListener("click",event=>{
+        const link=event.target.closest("a[data-tool]");
+        if(!link||!canNavigateInPlace(event))return;
+        event.preventDefault();
+        switchTab(link.dataset.tool);
+      });
+      window.addEventListener("popstate",()=>{
+        const route=readToolRoute();
+        applyToolRoute(route);
+        if(route.tab==="crafts"&&recipeRefocus){
+          (recipeRefocus.isConnected?recipeRefocus:document.getElementById("tabCraftsBtn")).focus();
+          recipeRefocus=null;
+        }
+      });
+      applyToolRoute(readToolRoute());
     }
 
     function sortMarketFromMenu(view, value) {
@@ -3066,6 +3178,7 @@
     wireCrossMarket();
     wireMarketFlipsViews();
     wireAuctionFeatures();
+    wireToolNav();
     loadCrafts();
   </script>
 </body>
