@@ -7,6 +7,7 @@
   <title>Parabellum AH</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <script src="./market-history.js"></script>
+  <script src="./vendor-sell-71346.js"></script>
   <script src="./profession-leveling.js?v=4"></script>
   <style>
     :root {
@@ -683,7 +684,7 @@
           Listed on AH Only
         </label>
         <label class="filter-box" title="Only items listed below a verified NPC vendor sell price">
-          <input type="checkbox" id="matVendorFlipsOnly" onchange="renderMaterials()" />
+          <input type="checkbox" id="matVendorFlipsOnly" aria-describedby="materialVendorSource" onchange="renderMaterials()" />
           Vendor Flips Only
         </label>
         <label class="filter-box" title="Min buyout is significantly lower than the 2nd lowest seller">
@@ -696,6 +697,7 @@
         </label>
         <label class="inline-label">Sort by <select id="matSortSelect" onchange="sortMarketFromMenu('mat', this.value)"><option value="min_buyout:desc">Highest buyout</option><option value="min_buyout:asc">Highest buyout (reverse)</option><option value="name:asc">Material name</option><option value="name:desc">Material name (reverse)</option><option value="avg_7d:desc">7-day average</option><option value="avg_7d:asc">7-day average (reverse)</option><option value="listed_qty:desc">Most supply</option><option value="listed_qty:asc">Most supply (reverse)</option><option value="reset_profit:desc">Market reset profit</option><option value="reset_profit:asc">Market reset profit (reverse)</option><option value="flip_profit:desc">Vendor flip profit</option><option value="flip_profit:asc">Vendor flip profit (reverse)</option><option value="vendor_sell_price:desc">Vendor sell</option><option value="vendor_sell_price:asc">Vendor sell (reverse)</option></select></label>
       </div>
+      <p class="item-meta" id="materialVendorSource">Vendor Sell uses <a href="https://wago.tools/db2/ItemSparse/csv?build=1.60.1.71346" target="_blank" rel="noopener">WoW Forever client data (build 71346)</a>. Only payouts confirmed in-game and matching the client are ranked.</p>
       <div class="table-wrap">
         <table>
           <thead>
@@ -2188,14 +2190,17 @@
       renderMaterials();
     }
 
-    // The auction export's vendor_sell_price is a catalog value, not a verified
-    // in-game payout. Require an explicit, matching verification before ranking.
-    function verifiedMaterialVendorSell(material) {
+    // Dec 7 dungeon reagent price cut. Public in-game reports include older and newer amounts.
+    const VENDOR_REPORT_CONFLICTS = new Set([273125, 273127, 273128, 273129, 273130, 273131]);
+    function materialClientVendorSell(id) {
+      const price = typeof FOREVER_VENDOR_SELL === "undefined" ? null : FOREVER_VENDOR_SELL.get(Number(id));
+      return Number.isSafeInteger(price) && price > 0 ? price : null;
+    }
+
+    function verifiedMaterialVendorSell(material, price) {
       const evidence = material.vendor_sell_verification;
-      const price = material.vendor_sell_price;
-      return evidence?.status === "verified" &&
-        Number.isSafeInteger(price) && price > 0 && evidence.price === price
-        ? price : null;
+      return price !== null && !VENDOR_REPORT_CONFLICTS.has(Number(material.item_id)) &&
+        evidence?.status === "verified" && evidence.price === price ? price : null;
     }
 
     function renderMaterials() {
@@ -2207,10 +2212,11 @@
 
       const list = allMaterials
         .map(m => {
-          const verifiedVendorSell = verifiedMaterialVendorSell(m);
+          const clientVendorSell = materialClientVendorSell(m.item_id);
+          const verifiedVendorSell = verifiedMaterialVendorSell(m, clientVendorSell);
           return {
             ...m,
-            verified_vendor_sell: verifiedVendorSell,
+            client_vendor_sell: clientVendorSell,
             flip_profit: m.min_buyout > 0 && verifiedVendorSell !== null
               ? verifiedVendorSell - m.min_buyout : null
           };
@@ -2222,8 +2228,8 @@
         .filter(m => !dealsOnly || (m.deal_pct || 0) <= -15);
 
       list.sort((a, b) => {
-        const key = matSortKey === "vendor_sell_price" ? "verified_vendor_sell" : matSortKey;
-        if (key === "verified_vendor_sell" || key === "flip_profit") {
+        const key = matSortKey === "vendor_sell_price" ? "client_vendor_sell" : matSortKey;
+        if (key === "client_vendor_sell" || key === "flip_profit") {
           if (a[key] === null || b[key] === null) {
             return (a[key] === null ? 1 : 0) - (b[key] === null ? 1 : 0);
           }
@@ -2261,7 +2267,7 @@
             <td data-label="Supply">${m.listed_qty || 0} listed</td>
             <td data-label="Market reset profit">${resetHtml}</td>
             <td data-label="Vendor flip profit">${flipHtml}</td>
-            <td data-label="Vendor sell">${m.verified_vendor_sell === null ? verifyHtml : formatCopper(m.verified_vendor_sell)}</td>
+            <td data-label="Vendor sell">${m.client_vendor_sell === null ? verifyHtml : formatCopper(m.client_vendor_sell)}</td>
           </tr>
         `;
       }).join("");
