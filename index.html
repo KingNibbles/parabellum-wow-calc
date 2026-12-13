@@ -682,7 +682,7 @@
           <input type="checkbox" id="matOnAhOnly" checked onchange="renderMaterials()" />
           Listed on AH Only
         </label>
-        <label class="filter-box" title="Listed on AH below NPC vendor sell price">
+        <label class="filter-box" title="Only items listed below a verified NPC vendor sell price">
           <input type="checkbox" id="matVendorFlipsOnly" onchange="renderMaterials()" />
           Vendor Flips Only
         </label>
@@ -2188,6 +2188,16 @@
       renderMaterials();
     }
 
+    // The auction export's vendor_sell_price is a catalog value, not a verified
+    // in-game payout. Require an explicit, matching verification before ranking.
+    function verifiedMaterialVendorSell(material) {
+      const evidence = material.vendor_sell_verification;
+      const price = material.vendor_sell_price;
+      return evidence?.status === "verified" &&
+        Number.isSafeInteger(price) && price > 0 && evidence.price === price
+        ? price : null;
+    }
+
     function renderMaterials() {
       const q = document.getElementById("matSearchInput").value.trim().toLowerCase();
       const ahOnly = document.getElementById("matOnAhOnly").checked;
@@ -2196,10 +2206,15 @@
       const dealsOnly = document.getElementById("matGoodDealsOnly").checked;
 
       const list = allMaterials
-        .map(m => ({
-          ...m,
-          flip_profit: m.min_buyout > 0 ? (m.vendor_sell_price || 0) - m.min_buyout : -999999999
-        }))
+        .map(m => {
+          const verifiedVendorSell = verifiedMaterialVendorSell(m);
+          return {
+            ...m,
+            verified_vendor_sell: verifiedVendorSell,
+            flip_profit: m.min_buyout > 0 && verifiedVendorSell !== null
+              ? verifiedVendorSell - m.min_buyout : null
+          };
+        })
         .filter(m => !q || m.name.toLowerCase().includes(q))
         .filter(m => !ahOnly || m.min_buyout > 0)
         .filter(m => !flipsOnly || m.flip_profit > 0)
@@ -2207,14 +2222,25 @@
         .filter(m => !dealsOnly || (m.deal_pct || 0) <= -15);
 
       list.sort((a, b) => {
-        const va = a[matSortKey] || 0, vb = b[matSortKey] || 0;
+        const key = matSortKey === "vendor_sell_price" ? "verified_vendor_sell" : matSortKey;
+        if (key === "verified_vendor_sell" || key === "flip_profit") {
+          if (a[key] === null || b[key] === null) {
+            return (a[key] === null ? 1 : 0) - (b[key] === null ? 1 : 0);
+          }
+        }
+        const va = a[key] || 0, vb = b[key] || 0;
         if (typeof va === "string") return matSortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
         return matSortAsc ? va - vb : vb - va;
       });
 
-      document.getElementById("matRows").innerHTML = !list.length ? '<tr><td class="empty-row" colspan="7">No materials match these filters.</td></tr>' : list.slice(0, 200).map(m => {
+      const verifyHtml = '<span class="item-meta" title="The NPC payout has not been confirmed in-game.">Verify in game</span>';
+      const emptyMessage = flipsOnly
+        ? "No verified vendor flips match these filters. Unconfirmed payouts are excluded."
+        : "No materials match these filters.";
+      document.getElementById("matRows").innerHTML = !list.length ? `<tr><td class="empty-row" colspan="7">${emptyMessage}</td></tr>` : list.slice(0, 200).map(m => {
         const flipHtml = m.min_buyout <= 0
           ? '<span style="color:var(--muted);">-</span>'
+          : m.flip_profit === null ? verifyHtml
           : m.flip_profit > 0
             ? `<span class="profit-pos">+${formatCopper(m.flip_profit)}</span>`
             : `<span style="color:var(--muted);">${formatCopper(m.flip_profit)}</span>`;
@@ -2235,7 +2261,7 @@
             <td data-label="Supply">${m.listed_qty || 0} listed</td>
             <td data-label="Market reset profit">${resetHtml}</td>
             <td data-label="Vendor flip profit">${flipHtml}</td>
-            <td data-label="Vendor sell">${formatCopper(m.vendor_sell_price || 0)}</td>
+            <td data-label="Vendor sell">${m.verified_vendor_sell === null ? verifyHtml : formatCopper(m.verified_vendor_sell)}</td>
           </tr>
         `;
       }).join("");
