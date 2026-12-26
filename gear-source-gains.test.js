@@ -258,3 +258,57 @@ test("known but temporarily unlisted recipes stay eligible; an unknown recipe do
   assert.deepEqual(gp.unconfirmedCrafts({...args,availability:null}),[11,10]);
   assert.throws(()=>gp.validateAvailability({version:1,build:"old",items:{}},"new"),/Invalid/);
 });
+
+test("current client hotfixes recover named missing rows, keeping existing verified stats",()=>{
+  const catalog=loadRefreshedCatalog(), hotfix=require("./gear-hotfix.json");
+  assert.equal(catalog[756][12][0],0);
+  const patched=gp.applyHotfixSupplement(catalog,hotfix,"1.60.1.71619");
+  assert.equal(Object.keys(hotfix.items).length,1191);
+  assert.deepEqual(patched[756][9],{"1":7,"2":7});
+  assert.equal(patched[756][11][3].toFixed(2),"19.84");
+  assert.equal(patched[9536][9][4],4);
+  assert.equal(patched[9605][9][4],6);
+  assert.equal(patched[10020][9][4],58);
+  assert.equal(patched[11923][9][4],124);
+  assert.ok(patched[14249][12][7]&16);
+  assert.equal(patched[14249][7],false);
+  assert.throws(()=>gp.applyHotfixSupplement(catalog,hotfix,"old"),/Invalid/);
+});
+
+test("Armory suffix stats apply to the exact equipped slot, not the base catalog ID",()=>{
+  const catalog=gp.applyHotfixSupplement(loadRefreshedCatalog(),require("./gear-hotfix.json"),"1.60.1.71619");
+  const character={classId:5,level:52,equips:{chest:14249,legs:7469},
+    evidence:{chest:{id:14249,name:"Lunar Vest of Healing",modified:true,armor:61,stats:[["SPELL_DAMAGE_DONE",15,false],["SPELL_HEALING_DONE",44,false]]},
+    legs:{id:7469,name:"Regal Leggings of Healing",modified:true,armor:51,stats:[["SPELL_DAMAGE_DONE",13,false],["SPELL_HEALING_DONE",40,false]]}}};
+  assert.equal(gp.equippedRow(catalog,character,"chest")[9][4],44);
+  assert.equal(gp.equippedRow(catalog,character,"legs")[9][4],40);
+  assert.equal(catalog[14249][9][4],undefined);
+  assert.ok(gp.catalogTooltip(14249,gp.equippedRow(catalog,character,"chest")).lines.some(r=>r.left==="Equip: +44 Spell Healing"));
+  assert.deepEqual(gp.unknownEquippedStats(catalog,character),[]);
+  const p=gp.optimize({catalog,character,statFocus:"4",budget:0,useAH:false,useCraft:false,
+    dungeonSources:{11841:[["Blackrock Depths","Fineous Darkvire"]]}});
+  assert.equal(p.baseline,84);
+  assert.equal(p.score,84); // Don't recommend +37 legs over actual +40 healing.
+  assert.equal(p.unknown,0);
+  const absent={...character,evidence:{}};
+  assert.deepEqual(gp.unknownEquippedStats(catalog,absent),["chest","legs"]);
+  const unknown=gp.optimize({catalog,character:absent,statFocus:"4",budget:0,useAH:false,useCraft:false,
+    dungeonSources:{11841:[["Blackrock Depths","Fineous Darkvire"]]}});
+  assert.equal(unknown.parts.find(p=>p.slot==="legs").mode,"Keep");
+  assert.equal(unknown.unknown,2);
+});
+
+test("hotfix supplement adds named quest rewards only when their recovered base stats are supported",()=>{
+  const supplement=require("./gear-hotfix.json");
+  const catalog=gp.applyHotfixSupplement(loadRefreshedCatalog(),supplement,"1.60.1.71619");
+  const base=gp.validateQuests(require("./gear-quests.json")),merged=gp.mergeHotfixQuests(base,supplement,catalog);
+  assert.equal(Object.keys(merged.items).length,Object.keys(base.items).length+51);
+  for(const id of Object.keys(supplement.questAdditions.items)){
+    assert.equal(catalog[id][12][0],5);
+    assert.equal(catalog[id][12][7]&8,0);
+    assert.ok(merged.items[id][1].every(qid=>merged.quests[qid]));
+  }
+  const test=gp.bestSelectedPlan({catalog,character:{classId:5,level:52},statFocus:"4",budget:0,faction:1},
+    {useAH:false,useCraft:false,questSources:merged});
+  assert.ok(test.score>0);
+});

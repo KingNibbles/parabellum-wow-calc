@@ -364,7 +364,7 @@
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
-  <script src="./gear-planner.js?v=71619-availability1"></script>
+  <script src="./gear-planner.js?v=71619-hotfix2"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2787,7 +2787,7 @@
       }
     });
 
-    let gearData=null,gearDungeonData=null,gearLoading=null,gearCharacter=null,gearQuestData=null,gearAvailability=null,gearSubmitting=false;
+    let gearData=null,gearDungeonData=null,gearLoading=null,gearCharacter=null,gearQuestData=null,gearAvailability=null,gearHotfixData=null,gearSubmitting=false;
     const gearCardRequests=new Map(),gearCardNames=new Map();
     function fetchGearCard(id){
       const prior=gearCardRequests.get(id);
@@ -2935,7 +2935,15 @@
             return r.json();
           })));
           if(shards[0].build!=="1.60.1.71619")throw Error("Unexpected gear catalog version.");
-          const audited=GearPlanner.applyForeverAudit(catalog,shards);
+          let audited=GearPlanner.applyForeverAudit(catalog,shards), recovered=0;
+          try{
+            const hotfix=await fetch("./gear-hotfix.json?v=71619-hotfix2");
+            if(!hotfix.ok)throw Error("Hotfix supplement unavailable.");
+            const data=await hotfix.json();
+            const supplemented=GearPlanner.applyHotfixSupplement(audited,data,shards[0].build);
+            recovered=Object.keys(data.items).filter(id=>!audited[id]?.[12]?.[0]&&supplemented[id]?.[12]?.[0]).length;
+            audited=supplemented;gearHotfixData=data;
+          }catch{ /* Keep the previous verified snapshot if the supplement fails. */ }
           let extra=0;
           try{
             const equipped=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-equipped-${i}.json?v=71619`).then(r=>{
@@ -2953,12 +2961,12 @@
             gearData=expanded;
           }
           try{
-            const sourceResponse=await fetch("./gear-availability.json?v=71619-availability1");
+            const sourceResponse=await fetch("./gear-availability.json?v=71619-hotfix2");
             if(!sourceResponse.ok)throw Error("Availability data unavailable.");
             gearAvailability=GearPlanner.validateAvailability(await sourceResponse.json(),shards[0].build);
           }catch{gearAvailability=null;}
           const stats=shards[0].counts;
-          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries; ${stats.unverified.toLocaleString()} unverified, not scored (snapshot Dec 25–26).`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Unconfirmed equipped items are checked separately.");
+          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified+recovered).toLocaleString()} matched catalog entries; ${(stats.unverified-recovered).toLocaleString()} unverified, not scored (snapshot Dec 25–26).`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Unconfirmed equipped items are checked separately.");
           if(gearCharacter){
             renderGearEquipped(gearCharacter);
             void completeGearEvidence(gearCharacter);
@@ -3091,13 +3099,13 @@
       list.replaceChildren();
       if(!worn.length)return;
       const equippedCatalog=gearCatalogFor(char),check=checkByCharacter.get(char);
-      const unresolved=GearPlanner.missingEquipped(equippedCatalog,char.equips).length;
+      const unresolved=gearData?GearPlanner.unknownEquippedStats(equippedCatalog,char).length:worn.length;
       gearEl("gearEquippedSubtitle").textContent=`${char.name||"Imported character"} · Level ${char.level} · ${worn.length} equipped`+
         (check?.pending?" · Checking missing stats…":gearData&&unresolved?` · ${unresolved} without verified stats`:"");
       const tints=["#a8a39b","#eee7db","#96d593","#79baff","#c299f1","#f1ad65","#e6cc80"];
       const initials={head:"HD",neck:"NK",shoulder:"SH",back:"BK",chest:"CH",wrist:"WR",hands:"GL",waist:"BT",legs:"LG",feet:"FT",finger1:"R1",finger2:"R2",trinket1:"T1",trinket2:"T2",main_hand:"MH",off_hand:"OH",ranged:"RG"};
       for(const slot of worn){
-        const id=char.equips[slot],row=levelingNode("li"),item=equippedCatalog?.[id];
+        const id=char.equips[slot],row=levelingNode("li"),item=equippedCatalog?GearPlanner.equippedRow(equippedCatalog,char,slot):null;
         const art=levelingNode("span",initials[slot],"gear-equipped-icon");
         art.setAttribute("aria-hidden","true");
         const reference=gearCardNames.get(slot+":"+id);
@@ -3211,7 +3219,7 @@
             if(!response.ok)throw new Error();
             const data=GearPlanner.validateQuests(await response.json());
             if(data.build!=="1.60.1.71619")throw Error("Quest catalog version mismatch.");
-            gearQuestData=data;
+            gearQuestData=GearPlanner.mergeHotfixQuests(data,gearHotfixData,gearData);
           }catch{throw new Error("Quest rewards couldn’t load. Try again, or uncheck Quests to use the other sources.");}
         }
         const views=focuses.map((statFocus,i)=>{
@@ -3296,7 +3304,7 @@
         if(!equipped)panel.append(levelingNode("p","Load equipped gear to see which pieces to replace and your before-and-after total.","leveling-note"));
         if(upgrades.some(p=>p.mode==="Dungeon drop"))panel.append(levelingNode("p","The total assumes you obtain all the recommended drops. Drops aren’t guaranteed or counted in the gold cost.","leveling-note"));
         if(useQuest)panel.append(levelingNode("p","Quest options use documented rewards with verified gear stats. The planner can’t see completed quests, prerequisites, or reputation. It counts at most one item per quest.","leveling-note"));
-        if(r.unknown||char.modified)panel.append(levelingNode("p","Some equipped stats may be missing. Unknown items aren't replaced; enchants, gems, and random bonuses aren’t scored.","leveling-note"));
+        if(r.unknown||char.modified)panel.append(levelingNode("p","Some equipped stats may be missing. Unknown items aren't replaced; enchants, gems and unconfirmed random bonuses aren’t scored.","leveling-note"));
         if(!upgrades.length)panel.append(levelingNode("p","No qualifying upgrades found at this budget and stat priority.","leveling-note"));
         if(!upgrades.length){where.append(panel);return;}
         const columns=levelingNode("div",undefined,"leveling-columns"), route=levelingNode("div",undefined,"leveling-group"), basket=levelingNode("div",undefined,"leveling-group"), list=levelingNode("ul",undefined,"leveling-list");
@@ -3322,7 +3330,7 @@
             const removed=part.slot==="main_hand"&&GearPlanner.twoHanded(gearData[id])
               ?upgrades.filter(p=>p.slot==="off_hand"&&p.mode==="Unequip").map(p=>({id:p.old,slot:p.slot})):[];
             const availability=wearable?"Wear now":`Plan ahead · not wearable at level ${char.level}`;
-            const detail=`${part.old?`Replaces ${name(part.old)} · `:""}${availability} · Item requires level ${req}${GearPlanner.twoHanded(gearData[id])?" · Two-handed":""}`;
+            const detail=`${part.old?`Replaces ${GearPlanner.equippedRow(gearCatalogFor(char),char,part.slot)?.[0]||name(part.old)} · `:""}${availability} · Item requires level ${req}${GearPlanner.twoHanded(gearData[id])?" · Two-handed":""}`;
             row.append(levelingNode("small",detail+(isDrop||isQuest?"":` · ${formatCopperPlain(part.rough)} quoted individually`)));
             if(part.evidence)row.append(levelingNode("small",GearPlanner.availabilityLabels[part.evidence]));
             if(equipped){
