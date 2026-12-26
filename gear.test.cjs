@@ -9,7 +9,7 @@ test('plans a combination instead of buying just the strongest item',()=>{
 });
 test('does not spend the same cheap listing on two crafting recipes',()=>{
  const catalog={1:item('Old hat',1,1),2:item('Old robe',5,1),4:item('Crafted hat',1,8),5:item('Crafted robe',5,8)};
- const crafts=[4,5].map(id=>({item_id:id,breakdown:[{item_id:9,qty:1}]}));
+ const crafts=[4,5].map(id=>({item_id:id,avg_7d:10,breakdown:[{item_id:9,qty:1}]}));
  let r=g.optimize({catalog,character:char,goal:'Spell damage',budget:10,depth:{9:[[4,1],[12,2]]},crafts});
  assert.equal(r.cost,4);assert.equal(r.parts.filter(x=>x.mode!=='Keep').length,1);
  r=g.optimize({catalog,character:char,goal:'Spell damage',budget:10,depth:{9:[[4,1],[12,2]]},vendors:{9:6},crafts});

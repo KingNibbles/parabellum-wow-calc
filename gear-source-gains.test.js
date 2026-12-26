@@ -13,7 +13,7 @@ const dungeonSources={4:[["Dungeon","Boss"]],5:[["Dungeon","Boss"]],8:[["Dungeon
 const args={catalog,character:{classId:5,level:40,equips:{head:1,main_hand:6,off_hand:7}},
   targetLevel:40,goal:"Healing",statFocus:"4",budget:1000,
   depth:{2:[[700,1]],3:[[900,1]],4:[[1,1]],9:[[100,8]]},
-  crafts:[{item_id:3,breakdown:[{item_id:9,qty:4}]}]};
+  availability:{items:{3:[0,"trainer",123]}},crafts:[{item_id:3,breakdown:[{item_id:9,qty:4}]}]};
 test("each source uses the same baseline and only its own acquisition method",()=>{
   const r=gp.sourcePlans(args,{useAH:true,useCraft:true,dungeonSources});
   assert.equal(r.auction.baseline,27); assert.equal(r.auction.score,48);
@@ -135,7 +135,7 @@ test("the winning set can mix sources without double counting budget or equipped
   const mixed={...catalog,10:row("Market shoulders",3,7),11:row("Crafted back",4,8)};
   const opts={useAH:true,useCraft:true,dungeonSources};
   const r=gp.bestSelectedPlan({...args,catalog:mixed,depth:{10:[[500,1]],9:[[100,8]]},
-    crafts:[{item_id:11,breakdown:[{item_id:9,qty:4}]}]},opts);
+    availability:{items:{11:[0,"trainer",124]}},crafts:[{item_id:11,breakdown:[{item_id:9,qty:4}]}]},opts);
   assert.equal(r.score,92);assert.equal(r.baseline,27);assert.equal(r.cost,900);
   assert.deepEqual(r.purchaseMap,{9:4,10:1});
   assert.deepEqual(r.parts.filter(p=>p.mode==="Dungeon drop").map(p=>p.id),[4,8]);
@@ -219,4 +219,42 @@ test("newly revealed boss gear can beat lower-level healing rings; no trash or r
   const low=gp.optimize({catalog,character:{classId:5,level:39,equips:{}},statFocus:"4",budget:0,
     useAH:false,useCraft:false,dungeonSources:drops});
   assert.ok(!low.parts.some(x=>x.id===286428));
+});
+
+test("Stormcloth Vest has verified stats but cannot be recommended as a craft without acquisition proof",()=>{
+  const catalog=loadRefreshedCatalog(), availability=gp.validateAvailability(require("./gear-availability.json"),"1.60.1.71619");
+  const snapshot=require("./crafts.json");
+  const storm=snapshot.crafts.find(c=>c.item_id===10020);
+  const dream=snapshot.crafts.find(c=>c.item_id===10021);
+  // Fixed independent fixture prices: reproduce all materials available, no
+  // finished Stormcloth Vest or its exact teaching pattern on the AH.
+  const depth={4339:[[10,100]],7079:[[10,100]],8343:[[10,100]],8153:[[10,100]],10286:[[10,100]]};
+  const args={catalog:{10020:catalog[10020],10021:catalog[10021]},character:{classId:5,level:52,equips:{}},
+    budget:1000,statFocus:"4",depth,crafts:[{...storm,avg_7d:0},{...dream,avg_7d:0}],availability};
+  assert.equal(catalog[10020][9][4],58);
+  assert.deepEqual(availability.items[10020],[254683,"",""]);
+  const plan=gp.bestSelectedPlan(args,{useAH:true,useCraft:true});
+  assert.equal(plan.parts.find(x=>x.slot==="chest").id,10021);
+  assert.deepEqual(gp.unconfirmedCrafts(args),[10020]);
+  // A real listing for the exact pattern unlocks commission; do not charge
+  // the pattern automatically or pretend a crafter is guaranteed.
+  const withPattern={...args,depth:{...depth,254683:[[100,1]]}};
+  assert.equal(gp.bestSelectedPlan(withPattern,{useAH:false,useCraft:true}).parts.find(p=>p.slot==="chest").id,10020);
+  assert.deepEqual(gp.unconfirmedCrafts(withPattern),[]);
+  // If the finished item shows up, let the AH source buy it directly.
+  const withItem={...args,depth:{...depth,10020:[[500,1]]}};
+  assert.equal(gp.bestSelectedPlan(withItem,{useAH:true,useCraft:false}).parts.find(p=>p.slot==="chest").id,10020);
+  assert.equal(gp.craftEvidence({...storm,avg_7d:500},depth,availability),"recent-item");
+});
+test("known but temporarily unlisted recipes stay eligible; an unknown recipe does not",()=>{
+  const catalog={10:row("Known rare craft",5,25),11:row("Client-only item",5,99)};
+  const args={catalog,character:{classId:5,level:52},statFocus:"4",budget:1000,
+    depth:{9:[[50,20]]},crafts:[10,11].map(item_id=>({item_id,breakdown:[{item_id:9,qty:1}]})),
+    availability:{items:{10:[100,"observed-pattern",1],11:[101,"",""]}}};
+  assert.equal(gp.optimize(args).parts.find(x=>x.slot==="chest").id,10);
+  assert.deepEqual(gp.unconfirmedCrafts(args),[11]);
+  const failClosed=gp.optimize({...args,availability:null});
+  assert.equal(failClosed.score,0);
+  assert.deepEqual(gp.unconfirmedCrafts({...args,availability:null}),[11,10]);
+  assert.throws(()=>gp.validateAvailability({version:1,build:"old",items:{}},"new"),/Invalid/);
 });

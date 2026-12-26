@@ -364,7 +364,7 @@
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
-  <script src="./gear-planner.js?v=71619"></script>
+  <script src="./gear-planner.js?v=71619-availability1"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -2787,7 +2787,7 @@
       }
     });
 
-    let gearData=null,gearDungeonData=null,gearLoading=null,gearCharacter=null,gearQuestData=null,gearSubmitting=false;
+    let gearData=null,gearDungeonData=null,gearLoading=null,gearCharacter=null,gearQuestData=null,gearAvailability=null,gearSubmitting=false;
     const gearCardRequests=new Map(),gearCardNames=new Map();
     function fetchGearCard(id){
       const prior=gearCardRequests.get(id);
@@ -2952,6 +2952,11 @@
             extra+=Object.keys(expanded).filter(id=>expanded[id]!==gearData[id]).length;
             gearData=expanded;
           }
+          try{
+            const sourceResponse=await fetch("./gear-availability.json?v=71619-availability1");
+            if(!sourceResponse.ok)throw Error("Availability data unavailable.");
+            gearAvailability=GearPlanner.validateAvailability(await sourceResponse.json(),shards[0].build);
+          }catch{gearAvailability=null;}
           const stats=shards[0].counts;
           status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries; ${stats.unverified.toLocaleString()} unverified, not scored (snapshot Dec 25–26).`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Unconfirmed equipped items are checked separately.");
           if(gearCharacter){
@@ -3211,12 +3216,27 @@
         }
         const views=focuses.map((statFocus,i)=>{
           const label=GearPlanner.focusNames[statFocus];
-          const args={catalog:gearCatalogFor(char),character:char,targetLevel:target,statFocus,budget,faction,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts};
+          const args={catalog:gearCatalogFor(char),character:char,targetLevel:target,statFocus,budget,faction,depth:marketDepth,vendors:vendorOffers,crafts:allCrafts,availability:gearAvailability};
           const plan=GearPlanner.bestSelectedPlan(args,{useAH,useCraft,dungeonSources:useDungeon?gearDungeonData.items:null,questSources:useQuest?gearQuestData:null});
           const panel=levelingNode("section");
           panel.id=`gear-focus-result-${i}`;
           panel.setAttribute("aria-label",`${i?"Secondary":"Main"} stat focus: ${label}`);
           renderBestGearSet(panel,plan,label,char,target,market,statFocus,useQuest);
+          if(useCraft&&market){
+            const unconfirmed=GearPlanner.unconfirmedCrafts(args);
+            if(!gearAvailability)panel.append(levelingNode("p","Recipe source index could not load. Only crafts observed in auction data can be recommended.","leveling-note"));
+            panel.append(levelingNode("p","Crafting requires evidence of a real recipe or finished item. A current crafter is not guaranteed; pattern prices and tips are not included.","leveling-note"));
+            if(unconfirmed.length){
+              const details=levelingNode("details",undefined,"leveling-panel");
+              details.append(levelingNode("summary",`Unconfirmed acquisition · ${unconfirmed.length} possible craft(s) excluded`));
+              details.append(levelingNode("p","These have catalog stats but no confirmed way to obtain the recipe or product. They are not counted toward your gear score or budget.","leveling-note"));
+              const list=levelingNode("ul",undefined,"leveling-list");
+              for(const id of unconfirmed){
+                const li=levelingNode("li");li.append(gearItemName(id,gearDisplayName(id)));list.append(li);
+              }
+              details.append(list);panel.append(details);
+            }
+          }
           return panel;
         });
         if(views.length>1){
@@ -3304,6 +3324,7 @@
             const availability=wearable?"Wear now":`Plan ahead · not wearable at level ${char.level}`;
             const detail=`${part.old?`Replaces ${name(part.old)} · `:""}${availability} · Item requires level ${req}${GearPlanner.twoHanded(gearData[id])?" · Two-handed":""}`;
             row.append(levelingNode("small",detail+(isDrop||isQuest?"":` · ${formatCopperPlain(part.rough)} quoted individually`)));
+            if(part.evidence)row.append(levelingNode("small",GearPlanner.availabilityLabels[part.evidence]));
             if(equipped){
               const change=GearPlanner.focusGain(gearCatalogFor(char),char,statFocus,part,removed);
               if(change){

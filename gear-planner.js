@@ -146,9 +146,48 @@
       r[1].every(qid=>Number.isInteger(qid)&&Object.hasOwn(data.quests,qid))))throw Error("Invalid quest reward rows.");
     return data;
   }
+  const availabilityLabels={
+    "listed-item":"Finished item observed on AH now",
+    "recent-item":"Finished item observed in recent AH history",
+    "observed-item":"Finished item observed in Forever AH history",
+    "listed-pattern":"Teaching pattern observed on AH now",
+    "observed-pattern":"Teaching pattern observed in Forever AH history",
+    "trainer":"Documented trainer recipe",
+    "documented-pattern":"Documented pattern vendor or quest"
+  };
+  function validateAvailability(data,build){
+    if(data?.version!==1||data.build!==build||!data.items||Array.isArray(data.items)||
+       !Object.entries(data.items).every(([id,row])=>/^[1-9][0-9]*$/.test(id)&&Array.isArray(row)&&
+         row.length===3&&Number.isSafeInteger(row[0])&&row[0]>=0&&
+         ["","observed-item","observed-pattern","trainer","documented-pattern"].includes(row[1])))
+      throw Error("Invalid crafting availability index.");
+    return data;
+  }
+  function craftEvidence(c,depth,availability){
+    if(!c)return null;
+    const listed=id=>(depth?.[id]||[]).some(([p,q])=>p>0&&q>0);
+    const id=c.item_id, record=availability?.items?.[id], pattern=record?.[0];
+    if(listed(id))return "listed-item";
+    if(Number(c.avg_7d)>0)return "recent-item";
+    if(record?.[1]&&Object.hasOwn(availabilityLabels,record[1]))return record[1];
+    if(pattern&&listed(pattern))return "listed-pattern";
+    return null;
+  }
+  function unconfirmedCrafts({catalog,character,targetLevel=character.level,goal,statFocus=null,depth,crafts=[],availability}){
+    const target={...character,level:targetLevel},w=scoring(goal,statFocus,character.classId);
+    const items=new Set();
+    for(const c of crafts){
+      const id=c.item_id,r=catalog[id];
+      if(!r||!r[7]||!c.breakdown?.length||craftEvidence(c,depth,availability))continue;
+      if(order.some((slot,i)=>types[i]===r[1]&&slotEligible(r,target,slot)&&
+        itemScore(r,w,goal,target,slot,statFocus)>itemScore(catalog[character.equips?.[slot]],w,goal,character,slot,statFocus)))
+        items.add(id);
+    }
+    return [...items].sort((a,b)=>catalog[a][0].localeCompare(catalog[b][0]));
+  }
   function add(map,id,n){map[id]=(map[id]||0)+n}
   const isRepeat=(slot)=>/^(finger|trinket)/.test(slot);
-  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, dungeonSources=null, questSources=null, faction=0, width=100}) {
+  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], availability=null, useCraft=true, useAH=true, dungeonSources=null, questSources=null, faction=0, width=100}) {
     if (!Number.isSafeInteger(budget)||budget<0||(!hasFocus(statFocus)&&!Object.hasOwn(weights,goal))||!armor[character?.classId]) throw new Error("Choose a valid character, stat focus, and gold budget.");
     if (!Number.isInteger(character.level)||character.level<1||character.level>60) throw new Error("Choose a current level from 1 to 60.");
     if (!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Target level must be between your current level and 60.");
@@ -157,7 +196,8 @@
     const needsByCraft = new Map();
     for(const c of crafts){
       if (!c?.breakdown?.length || c.breakdown.some(r=>!r.item_id||!r.qty)) continue;
-      if(!needsByCraft.has(c.item_id)) needsByCraft.set(c.item_id,c.breakdown.map(r=>[r.item_id,r.qty]));
+      const evidence=craftEvidence(c,depth,availability);
+      if(evidence&&!needsByCraft.has(c.item_id)) needsByCraft.set(c.item_id,{materials:c.breakdown.map(r=>[r.item_id,r.qty]),evidence});
     }
     for(const [raw,r] of Object.entries(catalog)) {
       const id=Number(raw), type=r[1];
@@ -179,10 +219,11 @@
         if(p!==null&&p<=budget)choices.push({id,mode:"Buy",basket:[[id,1,false]],rough:p,unique:r[5]});
       }
       if(useCraft && r[7] && !r[12]?.[9] && needsByCraft.has(id)){
-        const rows=needsByCraft.get(id).map(([m,q])=>[m,q,true]);
+        const {materials,evidence}=needsByCraft.get(id);
+        const rows=materials.map(([m,q])=>[m,q,true]);
         const costs=rows.map(([m,q,v])=>unit(depth,vendors,m,q,v));
         if(costs.every(c=>c!==null)&&costs.reduce((a,b)=>a+b,0)<=budget)
-          choices.push({id,mode:"Craft / commission",basket:rows,rough:costs.reduce((a,b)=>a+b,0),unique:r[5]});
+          choices.push({id,mode:"Craft / commission",evidence,basket:rows,rough:costs.reduce((a,b)=>a+b,0),unique:r[5]});
       }
       if(choices.length)for(const slot of slots){
         const stat=itemScore(r,w,goal,target,slot,statFocus);
@@ -507,7 +548,7 @@
     const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
     return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,verifyEquippedCard,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,validateAvailability,craftEvidence,unconfirmedCrafts,availabilityLabels,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,verifyEquippedCard,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);

@@ -62,3 +62,26 @@ randomly selected encounters remain excluded. The quest index includes current
 reward links where minimum level, faction and class metadata are documented.
 Because the market is US Alliance, quests default to Alliance but Horde and
 neutral-only remain selectable. The site does not verify quest completion.
+
+### Acquisition evidence (separate from verified stats)
+
+Auction purchases require a current positive listing for the finished item.
+Craft/commission recommendations additionally require positive current or 7-day
+finished-item listing evidence, a historically observed finished item or exact
+teaching pattern, a current listing for the exact teaching pattern, or a
+documented trainer/vendor/quest source. Known rare crafts therefore remain
+eligible when unlisted if evidence exists. Prices of materials alone never
+prove a recipe is obtainable. The separate expandable list shows possible
+upgrades with no acquisition evidence and excludes them from gains and costs.
+A commission quote covers materials only, not pattern acquisition or tips,
+and actual crafter availability is not guaranteed.
+
+Generate `gear-availability.json` with
+`python build-gear-availability.py /path/to/source` using matching Forever
+`meta.json` and `item_sources.json` from the current client extraction.
+The script joins the audited leveling recipe map, current spell links, and the
+positive Alliance auction history in `wow_forever.db`; it does not treat
+Classic fallback drop records or recipe existence as confirmed sources.
+Refresh this index alongside the gear catalog on a build change. Meanwhile,
+each normal auction refresh can automatically qualify a newly observed item
+or currently listed exact pattern. No change to the hourly sync is required.
