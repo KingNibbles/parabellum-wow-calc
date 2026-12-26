@@ -13,7 +13,7 @@ const dungeonSources={4:[["Dungeon","Boss"]],5:[["Dungeon","Boss"]],8:[["Dungeon
 const args={catalog,character:{classId:5,level:40,equips:{head:1,main_hand:6,off_hand:7}},
   targetLevel:40,goal:"Healing",statFocus:"4",budget:1000,
   depth:{2:[[700,1]],3:[[900,1]],4:[[1,1]],9:[[100,8]]},
-  crafts:[{item_id:3,breakdown:[{item_id:9,qty:4}]}]};
+  availability:{items:{3:[0,"trainer",123]}},crafts:[{item_id:3,breakdown:[{item_id:9,qty:4}]}]};
 test("each source uses the same baseline and only its own acquisition method",()=>{
   const r=gp.sourcePlans(args,{useAH:true,useCraft:true,dungeonSources});
   assert.equal(r.auction.baseline,27); assert.equal(r.auction.score,48);
@@ -135,7 +135,7 @@ test("the winning set can mix sources without double counting budget or equipped
   const mixed={...catalog,10:row("Market shoulders",3,7),11:row("Crafted back",4,8)};
   const opts={useAH:true,useCraft:true,dungeonSources};
   const r=gp.bestSelectedPlan({...args,catalog:mixed,depth:{10:[[500,1]],9:[[100,8]]},
-    crafts:[{item_id:11,breakdown:[{item_id:9,qty:4}]}]},opts);
+    availability:{items:{11:[0,"trainer",124]}},crafts:[{item_id:11,breakdown:[{item_id:9,qty:4}]}]},opts);
   assert.equal(r.score,92);assert.equal(r.baseline,27);assert.equal(r.cost,900);
   assert.deepEqual(r.purchaseMap,{9:4,10:1});
   assert.deepEqual(r.parts.filter(p=>p.mode==="Dungeon drop").map(p=>p.id),[4,8]);
@@ -219,4 +219,96 @@ test("newly revealed boss gear can beat lower-level healing rings; no trash or r
   const low=gp.optimize({catalog,character:{classId:5,level:39,equips:{}},statFocus:"4",budget:0,
     useAH:false,useCraft:false,dungeonSources:drops});
   assert.ok(!low.parts.some(x=>x.id===286428));
+});
+
+test("Stormcloth Vest has verified stats but cannot be recommended as a craft without acquisition proof",()=>{
+  const catalog=loadRefreshedCatalog(), availability=gp.validateAvailability(require("./gear-availability.json"),"1.60.1.71619");
+  const snapshot=require("./crafts.json");
+  const storm=snapshot.crafts.find(c=>c.item_id===10020);
+  const dream=snapshot.crafts.find(c=>c.item_id===10021);
+  // Fixed independent fixture prices: reproduce all materials available, no
+  // finished Stormcloth Vest or its exact teaching pattern on the AH.
+  const depth={4339:[[10,100]],7079:[[10,100]],8343:[[10,100]],8153:[[10,100]],10286:[[10,100]]};
+  const args={catalog:{10020:catalog[10020],10021:catalog[10021]},character:{classId:5,level:52,equips:{}},
+    budget:1000,statFocus:"4",depth,crafts:[{...storm,avg_7d:0},{...dream,avg_7d:0}],availability};
+  assert.equal(catalog[10020][9][4],58);
+  assert.deepEqual(availability.items[10020],[254683,"",""]);
+  const plan=gp.bestSelectedPlan(args,{useAH:true,useCraft:true});
+  assert.equal(plan.parts.find(x=>x.slot==="chest").id,10021);
+  assert.deepEqual(gp.unconfirmedCrafts(args),[10020]);
+  // A real listing for the exact pattern unlocks commission; do not charge
+  // the pattern automatically or pretend a crafter is guaranteed.
+  const withPattern={...args,depth:{...depth,254683:[[100,1]]}};
+  assert.equal(gp.bestSelectedPlan(withPattern,{useAH:false,useCraft:true}).parts.find(p=>p.slot==="chest").id,10020);
+  assert.deepEqual(gp.unconfirmedCrafts(withPattern),[]);
+  // If the finished item shows up, let the AH source buy it directly.
+  const withItem={...args,depth:{...depth,10020:[[500,1]]}};
+  assert.equal(gp.bestSelectedPlan(withItem,{useAH:true,useCraft:false}).parts.find(p=>p.slot==="chest").id,10020);
+  assert.equal(gp.craftEvidence({...storm,avg_7d:500},depth,availability),"recent-item");
+});
+test("known but temporarily unlisted recipes stay eligible; an unknown recipe does not",()=>{
+  const catalog={10:row("Known rare craft",5,25),11:row("Client-only item",5,99)};
+  const args={catalog,character:{classId:5,level:52},statFocus:"4",budget:1000,
+    depth:{9:[[50,20]]},crafts:[10,11].map(item_id=>({item_id,breakdown:[{item_id:9,qty:1}]})),
+    availability:{items:{10:[100,"observed-pattern",1],11:[101,"",""]}}};
+  assert.equal(gp.optimize(args).parts.find(x=>x.slot==="chest").id,10);
+  assert.deepEqual(gp.unconfirmedCrafts(args),[11]);
+  const failClosed=gp.optimize({...args,availability:null});
+  assert.equal(failClosed.score,0);
+  assert.deepEqual(gp.unconfirmedCrafts({...args,availability:null}),[11,10]);
+  assert.throws(()=>gp.validateAvailability({version:1,build:"old",items:{}},"new"),/Invalid/);
+});
+
+test("current client hotfixes recover named missing rows, keeping existing verified stats",()=>{
+  const catalog=loadRefreshedCatalog(), hotfix=require("./gear-hotfix.json");
+  assert.equal(catalog[756][12][0],0);
+  const patched=gp.applyHotfixSupplement(catalog,hotfix,"1.60.1.71619");
+  assert.equal(Object.keys(hotfix.items).length,1191);
+  assert.deepEqual(patched[756][9],{"1":7,"2":7});
+  assert.equal(patched[756][11][3].toFixed(2),"19.84");
+  assert.equal(patched[9536][9][4],4);
+  assert.equal(patched[9605][9][4],6);
+  assert.equal(patched[10020][9][4],58);
+  assert.equal(patched[11923][9][4],124);
+  assert.ok(patched[14249][12][7]&16);
+  assert.equal(patched[14249][7],false);
+  assert.throws(()=>gp.applyHotfixSupplement(catalog,hotfix,"old"),/Invalid/);
+});
+
+test("Armory suffix stats apply to the exact equipped slot, not the base catalog ID",()=>{
+  const catalog=gp.applyHotfixSupplement(loadRefreshedCatalog(),require("./gear-hotfix.json"),"1.60.1.71619");
+  const character={classId:5,level:52,equips:{chest:14249,legs:7469},
+    evidence:{chest:{id:14249,name:"Lunar Vest of Healing",modified:true,armor:61,stats:[["SPELL_DAMAGE_DONE",15,false],["SPELL_HEALING_DONE",44,false]]},
+    legs:{id:7469,name:"Regal Leggings of Healing",modified:true,armor:51,stats:[["SPELL_DAMAGE_DONE",13,false],["SPELL_HEALING_DONE",40,false]]}}};
+  assert.equal(gp.equippedRow(catalog,character,"chest")[9][4],44);
+  assert.equal(gp.equippedRow(catalog,character,"legs")[9][4],40);
+  assert.equal(catalog[14249][9][4],undefined);
+  assert.ok(gp.catalogTooltip(14249,gp.equippedRow(catalog,character,"chest")).lines.some(r=>r.left==="Equip: +44 Spell Healing"));
+  assert.deepEqual(gp.unknownEquippedStats(catalog,character),[]);
+  const p=gp.optimize({catalog,character,statFocus:"4",budget:0,useAH:false,useCraft:false,
+    dungeonSources:{11841:[["Blackrock Depths","Fineous Darkvire"]]}});
+  assert.equal(p.baseline,84);
+  assert.equal(p.score,84); // Don't recommend +37 legs over actual +40 healing.
+  assert.equal(p.unknown,0);
+  const absent={...character,evidence:{}};
+  assert.deepEqual(gp.unknownEquippedStats(catalog,absent),["chest","legs"]);
+  const unknown=gp.optimize({catalog,character:absent,statFocus:"4",budget:0,useAH:false,useCraft:false,
+    dungeonSources:{11841:[["Blackrock Depths","Fineous Darkvire"]]}});
+  assert.equal(unknown.parts.find(p=>p.slot==="legs").mode,"Keep");
+  assert.equal(unknown.unknown,2);
+});
+
+test("hotfix supplement adds named quest rewards only when their recovered base stats are supported",()=>{
+  const supplement=require("./gear-hotfix.json");
+  const catalog=gp.applyHotfixSupplement(loadRefreshedCatalog(),supplement,"1.60.1.71619");
+  const base=gp.validateQuests(require("./gear-quests.json")),merged=gp.mergeHotfixQuests(base,supplement,catalog);
+  assert.equal(Object.keys(merged.items).length,Object.keys(base.items).length+51);
+  for(const id of Object.keys(supplement.questAdditions.items)){
+    assert.equal(catalog[id][12][0],5);
+    assert.equal(catalog[id][12][7]&8,0);
+    assert.ok(merged.items[id][1].every(qid=>merged.quests[qid]));
+  }
+  const test=gp.bestSelectedPlan({catalog,character:{classId:5,level:52},statFocus:"4",budget:0,faction:1},
+    {useAH:false,useCraft:false,questSources:merged});
+  assert.ok(test.score>0);
 });

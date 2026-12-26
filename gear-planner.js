@@ -129,10 +129,11 @@
   function focusGain(catalog,character,statFocus,part,removed=[]){
     if(!part?.id||!catalog[part.id]?.[12]?.[0])return null;
     const previous=[{id:part.old,slot:part.slot},...removed];
-    if(previous.some(({id})=>id&&!catalog[id]?.[12]?.[0]))return null;
+    const previousRow=({id,slot})=>id?(character.equips?.[slot]===id?equippedRow(catalog,character,slot):catalog[id]):null;
+    if(previous.some(row=>row.id&&(!previousRow(row)?.[12]?.[0]||hasVariant(previousRow(row)))))return null;
     const w=scoring(null,statFocus,character.classId);
     const scoreFor=(id,slot)=>itemScore(catalog[id],w,null,character,slot,statFocus);
-    return relativeGain(previous.reduce((sum,row)=>sum+scoreFor(row.id,row.slot),0),scoreFor(part.id,part.slot));
+    return relativeGain(previous.reduce((sum,row)=>sum+itemScore(previousRow(row),w,null,character,row.slot,statFocus),0),scoreFor(part.id,part.slot));
   }
   function validateQuests(data){
     if(data?.version!==1||!data.quests||!data.items||
@@ -146,9 +147,48 @@
       r[1].every(qid=>Number.isInteger(qid)&&Object.hasOwn(data.quests,qid))))throw Error("Invalid quest reward rows.");
     return data;
   }
+  const availabilityLabels={
+    "listed-item":"Finished item observed on AH now",
+    "recent-item":"Finished item observed in recent AH history",
+    "observed-item":"Finished item observed in Forever AH history",
+    "listed-pattern":"Teaching pattern observed on AH now",
+    "observed-pattern":"Teaching pattern observed in Forever AH history",
+    "trainer":"Documented trainer recipe",
+    "documented-pattern":"Documented pattern vendor or quest"
+  };
+  function validateAvailability(data,build){
+    if(data?.version!==1||data.build!==build||!data.items||Array.isArray(data.items)||
+       !Object.entries(data.items).every(([id,row])=>/^[1-9][0-9]*$/.test(id)&&Array.isArray(row)&&
+         row.length===3&&Number.isSafeInteger(row[0])&&row[0]>=0&&
+         ["","observed-item","observed-pattern","trainer","documented-pattern"].includes(row[1])))
+      throw Error("Invalid crafting availability index.");
+    return data;
+  }
+  function craftEvidence(c,depth,availability){
+    if(!c)return null;
+    const listed=id=>(depth?.[id]||[]).some(([p,q])=>p>0&&q>0);
+    const id=c.item_id, record=availability?.items?.[id], pattern=record?.[0];
+    if(listed(id))return "listed-item";
+    if(Number(c.avg_7d)>0)return "recent-item";
+    if(record?.[1]&&Object.hasOwn(availabilityLabels,record[1]))return record[1];
+    if(pattern&&listed(pattern))return "listed-pattern";
+    return null;
+  }
+  function unconfirmedCrafts({catalog,character,targetLevel=character.level,goal,statFocus=null,depth,crafts=[],availability}){
+    const target={...character,level:targetLevel},w=scoring(goal,statFocus,character.classId);
+    const items=new Set();
+    for(const c of crafts){
+      const id=c.item_id,r=catalog[id];
+      if(!r||!r[7]||!c.breakdown?.length||craftEvidence(c,depth,availability))continue;
+      if(order.some((slot,i)=>types[i]===r[1]&&slotEligible(r,target,slot)&&
+        itemScore(r,w,goal,target,slot,statFocus)>itemScore(equippedRow(catalog,character,slot),w,goal,character,slot,statFocus)))
+        items.add(id);
+    }
+    return [...items].sort((a,b)=>catalog[a][0].localeCompare(catalog[b][0]));
+  }
   function add(map,id,n){map[id]=(map[id]||0)+n}
   const isRepeat=(slot)=>/^(finger|trinket)/.test(slot);
-  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], useCraft=true, useAH=true, dungeonSources=null, questSources=null, faction=0, width=100}) {
+  function optimize({catalog, character, goal, budget, targetLevel=character?.level, statFocus=null, depth={}, vendors={}, crafts=[], availability=null, useCraft=true, useAH=true, dungeonSources=null, questSources=null, faction=0, width=100}) {
     if (!Number.isSafeInteger(budget)||budget<0||(!hasFocus(statFocus)&&!Object.hasOwn(weights,goal))||!armor[character?.classId]) throw new Error("Choose a valid character, stat focus, and gold budget.");
     if (!Number.isInteger(character.level)||character.level<1||character.level>60) throw new Error("Choose a current level from 1 to 60.");
     if (!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Target level must be between your current level and 60.");
@@ -157,7 +197,8 @@
     const needsByCraft = new Map();
     for(const c of crafts){
       if (!c?.breakdown?.length || c.breakdown.some(r=>!r.item_id||!r.qty)) continue;
-      if(!needsByCraft.has(c.item_id)) needsByCraft.set(c.item_id,c.breakdown.map(r=>[r.item_id,r.qty]));
+      const evidence=craftEvidence(c,depth,availability);
+      if(evidence&&!needsByCraft.has(c.item_id)) needsByCraft.set(c.item_id,{materials:c.breakdown.map(r=>[r.item_id,r.qty]),evidence});
     }
     for(const [raw,r] of Object.entries(catalog)) {
       const id=Number(raw), type=r[1];
@@ -179,10 +220,11 @@
         if(p!==null&&p<=budget)choices.push({id,mode:"Buy",basket:[[id,1,false]],rough:p,unique:r[5]});
       }
       if(useCraft && r[7] && !r[12]?.[9] && needsByCraft.has(id)){
-        const rows=needsByCraft.get(id).map(([m,q])=>[m,q,true]);
+        const {materials,evidence}=needsByCraft.get(id);
+        const rows=materials.map(([m,q])=>[m,q,true]);
         const costs=rows.map(([m,q,v])=>unit(depth,vendors,m,q,v));
         if(costs.every(c=>c!==null)&&costs.reduce((a,b)=>a+b,0)<=budget)
-          choices.push({id,mode:"Craft / commission",basket:rows,rough:costs.reduce((a,b)=>a+b,0),unique:r[5]});
+          choices.push({id,mode:"Craft / commission",evidence,basket:rows,rough:costs.reduce((a,b)=>a+b,0),unique:r[5]});
       }
       if(choices.length)for(const slot of slots){
         const stat=itemScore(r,w,goal,target,slot,statFocus);
@@ -190,8 +232,8 @@
       }
     }
     const kept = order.map((slot,i) => {
-      const id=Number(equipped[slot]||0),r=catalog[id];
-      return {slot,id,r,score:itemScore(r,w,goal,character,slot,statFocus),mode:"Keep",basket:[],rough:0,unique:r?.[5],locked:Boolean(id&&(!r||unverified(r)||r[6]||r[10]||types[i]>12&&!r[11]))};
+      const id=Number(equipped[slot]||0),r=equippedRow(catalog,character,slot);
+      return {slot,id,r,score:itemScore(r,w,goal,character,slot,statFocus),mode:"Keep",basket:[],rough:0,unique:r?.[5],locked:Boolean(id&&(!r||unverified(r)||hasVariant(r)||r[6]||r[10]||types[i]>12&&!r[11]))};
     });
     const mi=order.indexOf("main_hand"),oi=order.indexOf("off_hand");
     if(kept[mi].locked||kept[oi].locked)kept[mi].locked=kept[oi].locked=true;
@@ -271,11 +313,11 @@
     const statDelta={};
     for(const part of best.parts.filter(p=>p.mode!=="Keep")){
       for(const [k,v] of Object.entries(catalog[part.id]?.[9]||{}))add(statDelta,k,v);
-      for(const [k,v] of Object.entries(catalog[part.old]?.[9]||{}))add(statDelta,k,-v);
+      for(const [k,v] of Object.entries(equippedRow(catalog,character,part.slot)?.[9]||{}))add(statDelta,k,-v);
     }
     const purchaseMap={};
     for(const [key,n] of Object.entries(best.quantities))if(n>0)add(purchaseMap,key.split(":")[0],n);
-    return {...best,baseline,statDelta,purchaseMap,unknown:kept.filter(x=>x.id&&(!x.r||unverified(x.r))).length};
+    return {...best,baseline,statDelta,purchaseMap,unknown:unknownEquippedStats(catalog,character).length};
   }
   function dungeonPicks({catalog, sources, character, targetLevel=character.level, goal, statFocus=null, perSlot=3}) {
     if(!armor[character.classId]||(!hasFocus(statFocus)&&!Object.hasOwn(weights,goal))||!Number.isInteger(character.level)||character.level<1||!Number.isInteger(targetLevel)||targetLevel<character.level||targetLevel>60) throw new Error("Check your class, stat focus, and level range.");
@@ -284,14 +326,14 @@
       const id=Number(key),r=catalog[id];
       if(!r||unverified(r)||r[1]<1||r[1]>14||!locations.length)continue;
       if(r[1]>12){
-        const equipment=character.equips||{},main=catalog[equipment.main_hand],off=catalog[equipment.off_hand];
+        const equipment=character.equips||{},main=equippedRow(catalog,character,"main_hand"),off=equippedRow(catalog,character,"off_hand");
         for(const [slot,key] of [["main_hand",13],["off_hand",15],["ranged",14]]){
           if(!slotEligible(r,target,slot,false)||Object.values(equipment).includes(id))continue;
           if(slot==="off_hand"&&(twoHanded(main)||equipment.main_hand&&!main?.[11]))continue;
-          const oldId=equipment[slot],old=catalog[oldId];
-          if(oldId&&(!old?.[11]||unverified(old)||old[6]||old[10]))continue;
+          const oldId=equipment[slot],old=equippedRow(catalog,character,slot);
+          if(oldId&&(!old?.[11]||unverified(old)||hasVariant(old)||old[6]||old[10]))continue;
           const clearsOffHand=slot==="main_hand"&&twoHanded(r)&&Boolean(equipment.off_hand);
-          if(clearsOffHand&&(!off?.[11]||off[6]||off[10]))continue;
+          if(clearsOffHand&&(!off?.[11]||hasVariant(off)||off[6]||off[10]))continue;
           const scoreVal=itemScore(r,w,goal,target,slot,statFocus);
           const gain=scoreVal-itemScore(old,w,goal,character,slot,statFocus)-(clearsOffHand?itemScore(off,w,goal,character,"off_hand",statFocus):0);
           if(gain>0)(out[key]??=[]).push({id,score:scoreVal,gain,required:r[3]||1,wearNow:slotEligible(r,character,slot,false),locations,clearsOffHand});
@@ -300,9 +342,12 @@
       }
       if(!eligible(r,target,false))continue;
       const scoreVal=score(r,w),slot=r[1];
-      const slotIds=order.filter((_,i)=>types[i]===slot).map(slotName=>Number(character.equips?.[slotName]||0));
-      if(slotIds.includes(id))continue;
-      const comparable=slotIds.filter(s=>!s||catalog[s]&&!unverified(catalog[s])&&!catalog[s][6]&&!catalog[s][10]).map(s=>score(catalog[s],w));
+      const slotNames=order.filter((_,i)=>types[i]===slot);
+      if(slotNames.some(name=>Number(character.equips?.[name]||0)===id))continue;
+      const comparable=slotNames.flatMap(name=>{
+        const equipped=character.equips?.[name],r=equippedRow(catalog,character,name);
+        return !equipped?[0]:r&&!unverified(r)&&!hasVariant(r)&&!r[6]&&!r[10]?[score(r,w)]:[];
+      });
       if(!comparable.length)continue;
       const gain=scoreVal-Math.min(...comparable);
       if(gain>0)(out[slot]??=[]).push({id,score:scoreVal,gain,required:r[3]||1,wearNow:eligible(r,character,false),locations});
@@ -331,6 +376,35 @@
       if(flags&4)r[5]=true;
       r[12]=[tag,quality,level,min,max,binding,sell,flags,first.build];
       updated[id]=r;
+    }
+    return updated;
+  }
+  function mergeHotfixQuests(base,supplement,catalog){
+    const extra=supplement?.questAdditions;
+    if(!extra)return validateQuests(base);
+    if(supplement.build!==base.build||!extra.items||!extra.quests)throw Error("Invalid supplemental quests.");
+    for(const id of Object.keys(extra.items)){
+      const r=catalog[id];
+      if(!r?.[12]?.[0]||r[12][7]&8||Object.hasOwn(base.items,id))throw Error("Invalid recovered quest reward.");
+    }
+    return validateQuests({...base,quests:{...extra.quests,...base.quests},items:{...extra.items,...base.items}});
+  }
+  function applyHotfixSupplement(catalog,data,build){
+    if(data?.version!==1||data.build!==build||!data.items||!Array.isArray(data.variants))
+      throw Error("Invalid Forever hotfix supplement.");
+    const updated=Object.assign(Object.create(null),catalog);
+    for(const [id,row] of Object.entries(data.items)){
+      const old=catalog[id],p=row?.[12];
+      if(!old||!Array.isArray(row)||row.length!==13||row[0]!==old[0]||row[1]!==old[1]||
+         !p||p[0]!==5||p[8]!==build||!row[9]||Object.entries(row[9]).some(([k,v])=>!labels[k]||!Number.isSafeInteger(v)))
+        throw Error("Invalid supplemental item stats.");
+      if(!old[12]?.[0])updated[id]=row;
+    }
+    for(const id of data.variants){
+      const row=updated[id];
+      if(!row?.[12]?.[0])continue;
+      const copy=row.slice();copy[12]=row[12].slice();copy[12][7]|=8|16;copy[7]=false;
+      updated[id]=copy;
     }
     return updated;
   }
@@ -373,7 +447,9 @@
     ATTACK_POWER:14,RANGED_ATTACK_POWER:15,FERAL_ATTACK_POWER:16,SPELL_HEALING_DONE:4,
     SPELL_DAMAGE_DONE:5,MANA_REGENERATION:31,ARMOR_PENETRATION_RATING:20,HEALTH_REGEN:39,
     SPELL_PENETRATION:12,EXTRA_ARMOR:28,BONUS_ARMOR:28,ARMOR:27,
-    ARCANE_RESISTANCE:32,FIRE_RESISTANCE:33,FROST_RESISTANCE:34,NATURE_RESISTANCE:35,SHADOW_RESISTANCE:36};
+    ARCANE_RESISTANCE:32,FIRE_RESISTANCE:33,FROST_RESISTANCE:34,NATURE_RESISTANCE:35,SHADOW_RESISTANCE:36,
+    BONUS_STAT_ARCANE_DAMAGE_DONE:6,BONUS_STAT_FIRE_DAMAGE_DONE:7,BONUS_STAT_FROST_DAMAGE_DONE:8,
+    BONUS_STAT_HOLY_DAMAGE_DONE:9,BONUS_STAT_NATURE_DAMAGE_DONE:10,BONUS_STAT_SHADOW_DAMAGE_DONE:11};
   const numberStat=n=>Number.isInteger(n)&&n>=0&&n<=100000;
   function statRecord(entries,origin){
     if(!Array.isArray(entries)||entries.length>40)return null;
@@ -435,6 +511,35 @@
       -1,Boolean(item.uniqueEquipped),0,false,identity.icon,ref,false,weapon,
       [4,identity.quality,numberStat(item.level)?item.level:0,min,max,binding,0,8,"",true]]};
   }
+  const hasVariant=r=>Boolean(r?.[12]?.[7]&16);
+  function equippedRow(catalog,character,slot){
+    const id=character.equips?.[slot],base=catalog[id];
+    if(!hasVariant(base))return base;
+    const detail=character.evidence?.[slot],name=detail?.name;
+    // Armory's exact equipped slot is authoritative for the suffix, but never
+    // promote those stats into the base ID (two copies can have different suffixes).
+    if(detail?.id!==id||typeof name!=="string"||!name.startsWith(base[0]+" of ")||
+       name.length>150||!detail.modified)return base;
+    const stats=statRecord(detail.stats,"armory");
+    if(!stats||!Object.keys(stats).length||detail.armor!=null&&!numberStat(detail.armor))return base;
+    if(detail.armor){
+      if(stats[27]&&stats[27]!==detail.armor)return base;
+      stats[27]=detail.armor;
+    }
+    if(Object.entries(base[9]||{}).some(([k,v])=>v>0&&(stats[k]||0)<v))return base;
+    const row=base.slice();row[0]=name;row[9]=stats;row[12]=base[12].slice();
+    row[12][0]=6;row[12][7]&=~16;
+    // This row is character-specific and must never be treated as tradeable.
+    row[7]=false;
+    return row;
+  }
+  function unknownEquippedStats(catalog,character){
+    return order.filter(slot=>{
+      if(!character.equips?.[slot])return false;
+      const row=equippedRow(catalog,character,slot);
+      return !row||unverified(row)||hasVariant(row);
+    });
+  }
   function missingEquipped(catalog,equips){
     return order.flatMap(slot=>{
       const id=equips?.[slot],row=catalog?.[id];
@@ -485,7 +590,9 @@
     if(r[3]>0)lines.push({left:"Requires Level "+r[3]});
     if(level>0)lines.push({left:"Item Level "+level});
     if(r[6]||r[10])lines.push({left:"Set bonuses or special effects are not scored.",tone:"muted"});
-    return {type:"item",id,name:r[0],quality,sellPrice,source:tag===4?"Blizzard Armory + Warcraft Forever agree":`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
+    if(hasVariant(r))lines.push({left:"Variable bonus stats are not included in this base-item tooltip.",tone:"muted"});
+    if(tag===6)lines.push({left:"Exact equipped variant reported by the Blizzard Armory.",tone:"muted"});
+    return {type:"item",id,name:r[0],quality,sellPrice,source:tag===6?"Blizzard Armory · equipped variant":tag===5?`Forever client + hotfix base · ${build}`:tag===4?"Blizzard Armory + Warcraft Forever agree":`Forever ${tag===3?"observed item":tag===2?"hotfix snapshot":"client base stats"} · ${build}`,lines};
   }
   function sourcePlans(args,{useAH,useCraft,dungeonSources,questSources}){
     const {depth,dungeonSources:_dungeons,questSources:_quests,...common}=args;
@@ -507,7 +614,7 @@
     const swaps=plan=>plan.parts.filter(p=>p.mode!=="Keep").length;
     return plans.sort((a,b)=>b.score-a.score||a.cost-b.cost||drops(a)-drops(b)||swaps(a)-swaps(b))[0]||null;
   }
-  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,verifyEquippedCard,catalogTooltip};
+  const api={order,types,classes,specs,weights,labels,focusOptions,classFocusOptions,focusNames,parseSimc,optimize,sourcePlans,bestSelectedPlan,validateQuests,validateAvailability,craftEvidence,unconfirmedCrafts,availabilityLabels,focusGain,relativeGain,dungeonPicks,eligible,slotEligible,twoHanded,weaponLabels,rangedLabels,unit,applyForeverAudit,applyHotfixSupplement,mergeHotfixQuests,equippedRow,unknownEquippedStats,addEquippedAtlas,withObservedEquipped,missingEquipped,equippedCardIdentity,equippedCardOrigin,verifyEquippedCard,catalogTooltip};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.GearPlanner=api;
 })(typeof globalThis==="object"?globalThis:this);
