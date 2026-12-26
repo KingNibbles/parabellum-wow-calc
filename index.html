@@ -364,7 +364,7 @@
     .demand-price-spike, .demand-some { color: #f1d084; background: #332b1c; border-color: #655638; }
     .demand-weak, .demand-unknown { color: var(--muted); background: transparent; border-color: #465064; }
   </style>
-  <script src="./gear-planner.js?v=equipped-stats-2"></script>
+  <script src="./gear-planner.js?v=71619"></script>
   <style>
     #gearSection [hidden]{display:none!important}
     #gearSection .gear-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:.65rem 0}
@@ -855,8 +855,8 @@
           </fieldset>
           <div id="gearQuestFactionWrap" class="gear-core-fields" hidden>
             <label>Quest faction <select id="gearQuestFaction">
-              <option value="0">Either faction (neutral quests only)</option>
-              <option value="1">Alliance</option>
+              <option value="0">Neutral quests only</option>
+              <option value="1" selected>Alliance</option>
               <option value="2">Horde</option>
             </select></label>
           </div>
@@ -888,7 +888,7 @@
         <ul id="gearEquippedList" class="gear-equipped-list"></ul>
       </details>
       <div id="gearResults"></div>
-      <p class="leveling-note">Gear and dungeon sources: <a href="https://github.com/wowsims/forever/blob/9c28cd2e220fda3dd04c6506d3bd5140dc36827a/assets/database/db.json">WoWSims Forever</a> (MIT). Quest reward sources: <a href="https://github.com/gBlaku/wow-forever-kb#data-api">WoW Forever Armory</a> / <a href="https://github.com/Questie/QuestieDB">QuestieDB</a>.</p>
+      <p class="leveling-note">Gear and dungeon sources: <a href="https://github.com/wowsims/forever/blob/a59f84187ff2fa2ce390c1d2c8fde059cc67f6ed/assets/database/db.json">WoWSims Forever</a> (MIT). Quest reward sources: <a href="https://github.com/gBlaku/wow-forever-kb#data-api">WoW Forever Armory</a> / <a href="https://github.com/Questie/QuestieDB">QuestieDB</a>.</p>
     </section>
     </main>
     <footer class="footer">Parabellum · WoW Forever market estimates based on the most recent auction snapshot.</footer>
@@ -2912,32 +2912,33 @@
       status.textContent="Loading the Forever equipment catalog…";
       gearLoading=(async()=>{
         try{
-          const data=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-items-${i}.json`).then(r=>{
+          const data=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-items-${i}.json?v=71619`).then(r=>{
             if(!r.ok)throw new Error("Catalog unavailable");
             return r.json();
           })));
           let catalog=Object.assign({},...data.map(p=>p.items));
           if(!catalog)throw new Error("Catalog unavailable");
-          gearDungeonData=await fetch("./gear-dungeons.json").then(r=>r.ok?r.json():null).catch(()=>null);
+          gearDungeonData=await fetch("./gear-dungeons.json?v=71619").then(r=>r.ok?r.json():null).catch(()=>null);
           if(gearDungeonData?.catalog)catalog=Object.assign({},gearDungeonData.catalog,catalog);
-          const weaponData=await fetch("./gear-weapons.json").then(r=>r.ok?r.json():null).catch(()=>null);
+          const weaponData=await fetch("./gear-weapons.json?v=71619").then(r=>r.ok?r.json():null).catch(()=>null);
           if(weaponData?.catalog)catalog=Object.assign({},catalog,weaponData.catalog);
           if(gearDungeonData?.items||weaponData?.drops){
             try{
-              const res=await fetch("./gear-dungeon-bosses.json?v=1");
+              const res=await fetch("./gear-dungeon-bosses.json?v=71619");
               if(!res.ok)throw new Error();
               const items=regularDungeonDrops(await res.json(),gearDungeonData?.items,weaponData?.drops);
               gearDungeonData={items};
             }catch{gearDungeonData=null;}
           }
-          const shards=await Promise.all(Array.from({length:8},(_,i)=>fetch(`./gear-forever-${i}.json?v=1`).then(r=>{
+          const shards=await Promise.all(Array.from({length:8},(_,i)=>fetch(`./gear-forever-${i}.json?v=71619`).then(r=>{
             if(!r.ok)throw new Error("Forever gear stats are unavailable");
             return r.json();
           })));
+          if(shards[0].build!=="1.60.1.71619")throw Error("Unexpected gear catalog version.");
           const audited=GearPlanner.applyForeverAudit(catalog,shards);
           let extra=0;
           try{
-            const equipped=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-equipped-${i}.json?v=1`).then(r=>{
+            const equipped=await Promise.all(Array.from({length:4},(_,i)=>fetch(`./gear-equipped-${i}.json?v=71619`).then(r=>{
               if(!r.ok)throw new Error("Equipped item source is unavailable");
               return r.json();
             })));
@@ -2952,7 +2953,7 @@
             gearData=expanded;
           }
           const stats=shards[0].counts;
-          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries.`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Some equipped items outside the main catalog may be unavailable.");
+          status.textContent=`Forever ${shards[0].build}: ${(stats.items-stats.unverified).toLocaleString()} matched catalog entries; ${stats.unverified.toLocaleString()} unverified, not scored (snapshot Dec 25–26).`+(extra?` Also recognizes ${extra.toLocaleString()} equipped-only items.`:" Unconfirmed equipped items are checked separately.");
           if(gearCharacter){
             renderGearEquipped(gearCharacter);
             void completeGearEvidence(gearCharacter);
@@ -3201,9 +3202,11 @@
           gearEl("gearSubmit").disabled=true;
           status.textContent="Loading the Forever quest reward index…";
           try{
-            const response=await fetch("./gear-quests.json?v=1");
+            const response=await fetch("./gear-quests.json?v=71619");
             if(!response.ok)throw new Error();
-            gearQuestData=GearPlanner.validateQuests(await response.json());
+            const data=GearPlanner.validateQuests(await response.json());
+            if(data.build!=="1.60.1.71619")throw Error("Quest catalog version mismatch.");
+            gearQuestData=data;
           }catch{throw new Error("Quest rewards couldn’t load. Try again, or uncheck Quests to use the other sources.");}
         }
         const views=focuses.map((statFocus,i)=>{
