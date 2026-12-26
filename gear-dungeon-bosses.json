@@ -11,7 +11,12 @@
     "https://foreverdb.net/guide/the-drowned-city",
     "https://foreverdb.net/guide/krol-dok-stronghold",
     "https://foreverbase.org/en/db/npc/258972/",
-    "https://foreverbase.org/en/db/instance/upper-blackrock-spire/"
+    "https://foreverbase.org/en/db/instance/upper-blackrock-spire/",
+    "https://www.method.gg/wow-forever/dungeons/kroldok-stronghold",
+    "https://foreverquestlog.com/dungeons/city-of-dalaran/",
+    "https://foreverquestlog.com/dungeons/ruins-of-lordaeron/",
+    "https://foreverquestlog.com/dungeons/hall-of-thanes/",
+    "https://foreverquestlog.com/dungeons/drowned-city/"
   ],
   "policy": "Exact dungeon and boss labels audited against the listed encounter guides. Unconfirmed, trash, rare and randomly selected encounter sources are excluded.",
   "regular": {
@@ -49,6 +54,7 @@
       "Golem Lord Argelmach",
       "High Interrogator Gerstahn",
       "Houndmaster Grebmar",
+      "Lord Incendius",
       "Lord Roccor",
       "Magmus",
       "Phalanx",
@@ -80,6 +86,7 @@
     ],
     "City of Dalaran": [
       "Arcane Anomaly",
+      "Arcanic Enigma",
       "Atrexis the Grave Knight",
       "Fel Ancient",
       "Lyn the Ignored",
@@ -119,9 +126,12 @@
       "Viscous Fallout"
     ],
     "Krol'dok Stronghold": [
+      "Bossman Toof",
       "Nar'gurk",
+      "Overlord Mugg",
       "Slavecrusher Grox",
-      "Twilight Commander Zarmok"
+      "Twilight Commander Zarmok",
+      "War Handler Ashka"
     ],
     "Maraudon": [
       "Celebras the Cursed",
@@ -158,6 +168,7 @@
       "Bjork",
       "Rath'mael",
       "The Abandoned",
+      "The Baron",
       "Viktor the Vile",
       "Witherfang"
     ],
@@ -227,13 +238,16 @@
     ],
     "The Drowned City": [
       "Captain Dreadrise",
+      "Deathless Marrow",
       "Min'loth the Serpent",
+      "Primeval Elemental",
       "Var'Taka",
       "Zul'Alai"
     ],
     "The Hall of Thanes": [
       "Durgen Dirgehammer",
       "Faldrim Anvilmar",
+      "Magmatus",
       "Plunder"
     ],
     "The Shaper's Terrace": [
@@ -274,7 +288,8 @@
       "Grimlok",
       "Ironaya",
       "Obsidian Sentinel",
-      "Olaf"
+      "Olaf",
+      "Revelosh"
     ],
     "Wailing Caverns": [
       "Kresh",

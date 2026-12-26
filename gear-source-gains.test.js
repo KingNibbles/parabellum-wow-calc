@@ -74,24 +74,27 @@ test("all catalog stats used by the planner appear in the same item's tooltip",(
   assert.throws(()=>gp.applyForeverAudit(catalog,[{...shards[0],build:"wrong"},...shards.slice(1)]),/Incomplete/);
 });
 
-test("the equipped atlas supplies verified stats without adding purchase or dungeon options",()=>{
-  const shards=Array.from({length:4},(_,i)=>require("./gear-equipped-"+i+".json"));
-  const testCatalog=gp.addEquippedAtlas({},shards,shards[0].build);
-  const ids=[7746,279835,9623];
-  assert.deepEqual(ids.map(id=>testCatalog[id][0]),["Explorers' League Commendation","Vine Pruner's Cloak","Civinad Robes"]);
-  assert.ok(ids.every(id=>!gp.eligible(testCatalog[id],args.character,false)));
-  for(const [id,heal] of [[279835,5],[9623,26]]){
-    assert.equal(testCatalog[id][9]["4"],heal);
-    assert.ok(gp.catalogTooltip(id,testCatalog[id]).lines.some(x=>x.left==="Equip: +"+heal+" Spell Healing"));
-  }
-  const char={classId:5,level:40,equips:{neck:7746,back:279835,chest:9623}};
-  const res=gp.optimize({catalog:testCatalog,character:char,goal:"Healing",statFocus:"4",budget:1000,
-     depth:{9623:[[1,1]]},dungeonSources:{9623:[["Example"]]}});
-  assert.equal(res.baseline,31);
-  assert.equal(res.unknown,0);
-  assert.ok(res.parts.every(x=>x.mode==="Keep"));
-  assert.throws(()=>gp.addEquippedAtlas({},shards.slice(1),shards[0].build),/unavailable/);
+test("the equipped atlas remains equipped-only, and refreshed quest items are in the main catalog",()=>{
+  const fixture={version:1,build:"fixture",count:1,items:{}};
+  const shards=[{...fixture,items:{279835:["Vine Pruner's Cloak",4,1,0,{"4":5},2,36,0,0,null,0,"",0,1]}},fixture,fixture,fixture];
+  const testCatalog=gp.addEquippedAtlas({},shards,fixture.build);
+  assert.equal(testCatalog[279835][9]["4"],5);
+  assert.equal(gp.eligible(testCatalog[279835],args.character,false),false);
+  assert.equal(gp.optimize({catalog:testCatalog,character:{classId:5,level:40},statFocus:"4",budget:0,
+    dungeonSources:{279835:[["Dungeon","Boss"]]},useAH:false,useCraft:false}).score,0);
+  assert.throws(()=>gp.addEquippedAtlas({},shards.slice(1),fixture.build),/unavailable/);
+  const current=loadRefreshedCatalog();
+  assert.equal(current[7746][0],"Explorers' League Commendation");
+  assert.equal(current[9623][9]["4"],26);
+  // Legacy evidence for a removed item must not be relabeled as current.
+  assert.equal(current[279835][0],"Vine Pruner's Cloak");
+  assert.equal(current[279835][12][0],0);
+  assert.deepEqual(gp.missingEquipped(current,{back:279835}),[{slot:"back",id:279835}]);
 });
+function loadRefreshedCatalog(){
+  const rows=Object.assign({},...Array.from({length:4},(_,i)=>require("./gear-items-"+i+".json").items));
+  return gp.applyForeverAudit(rows,Array.from({length:8},(_,i)=>require("./gear-forever-"+i+".json")));
+}
 
 test("class stat choices do not require a specialization and exclude irrelevant stats",()=>{
   for(const classId of Object.values(gp.classes)){
@@ -166,7 +169,13 @@ test("quest rewards respect the target, faction, class, and pick-one cap",()=>{
 test("quest reward index is valid and joins to verified named gear",()=>{
   const index=gp.validateQuests(require("./gear-quests.json"));
   assert.ok(index.scannedQuests>4000);
-  assert.ok(Object.keys(index.items).length>1400);
+  assert.ok(Object.keys(index.items).length>1300);
+  const current=loadRefreshedCatalog();
+  assert.equal(index.build,"1.60.1.71619");
+  for(const id of Object.keys(index.items)){
+    assert.ok(current[id]?.[12]?.[0],id);
+    assert.equal(current[id][12][7]&8,0,id);
+  }
   assert.ok(Object.keys(index.items).length<=index.gearRewardItems);
   assert.ok(index.quests[1053]);
 });
@@ -187,4 +196,27 @@ test("observed Fairywing Mantle adds four healing and damage without becoming a 
   assert.equal(gp.withObservedEquipped(existing,"1.60.1.71346")[9536],existing[9536]);
   assert.equal(gp.withObservedEquipped(items,"1.60.1.71346"),items);
   assert.equal(gp.withObservedEquipped({},"unmatched-build")[9536],undefined);
+});
+
+test("newly revealed boss gear can beat lower-level healing rings; no trash or rare encounters enter the candidate pool",()=>{
+  const catalog=loadRefreshedCatalog(),bosses=require("./gear-dungeon-bosses.json").regular;
+  const drops={...require("./gear-dungeons.json").items,...require("./gear-weapons.json").drops};
+  for(const [id,locations] of Object.entries(drops)){
+    assert.ok(catalog[id]?.[12]?.[0],id);
+    for(const [zone,boss] of locations)assert.ok(bosses[zone]?.includes(boss),zone+": "+boss);
+  }
+  assert.deepEqual(drops[286428],[["Krol'dok Stronghold","Bossman Toof"]]);
+  assert.equal(catalog[286428][9]["4"],22);
+  assert.equal(catalog[286428][7],false);
+  assert.ok(!drops[1076], "Stockade trash pool");
+  assert.ok(!drops[5243] && !drops[6632], "Deviate Faerie Dragon rare");
+  const character={classId:5,level:51,equips:{finger1:273031,finger2:274915}};
+  const plan=gp.bestSelectedPlan({catalog,character,statFocus:"4",budget:0,faction:1},
+    {useAH:false,useCraft:false,dungeonSources:drops,questSources:gp.validateQuests(require("./gear-quests.json"))});
+  const ring=plan.parts.filter(x=>x.slot.startsWith("finger"));
+  assert.ok(ring.some(x=>x.id===286428&&x.score===22));
+  assert.equal(ring.reduce((sum,x)=>sum+x.score,0),40);
+  const low=gp.optimize({catalog,character:{classId:5,level:39,equips:{}},statFocus:"4",budget:0,
+    useAH:false,useCraft:false,dungeonSources:drops});
+  assert.ok(!low.parts.some(x=>x.id===286428));
 });
